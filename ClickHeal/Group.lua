@@ -43,11 +43,19 @@ ns.AddDefaults({
         -- so it goes back to the general case and anyone who wants their own
         -- row hidden can turn it off and have that remembered.
         showSelf = true,
+        -- Off: in a raid, party1-4 are your own subgroup, and a healer told
+        -- to look after their group still wants those rows.
+        hideInRaid = false,
     },
 })
 
 local anchor
 local rows = {}
+
+-- The party's rows hang under this rather than straight under the anchor, so
+-- that hiding it in a raid takes theirs and leaves yours (see
+-- applyRaidDriver). It draws nothing and sits exactly over the anchor.
+local partyHolder
 
 -- Faint enough not to compete with the rows drawn over it, visible enough
 -- that the drag region reads as a thing you can grab rather than empty air.
@@ -172,6 +180,9 @@ local function createAnchor()
         ns.db.anchor.x = x or DEFAULT_ANCHOR.x
         ns.db.anchor.y = y or DEFAULT_ANCHOR.y
     end)
+
+    partyHolder = CreateFrame("Frame", "ClickHealPartyRows", anchor)
+    partyHolder:SetAllPoints(anchor)
 end
 
 --- Build the anchor and one row per unit. Out of combat only: Row.Create's
@@ -207,7 +218,7 @@ function Group.Build()
     -- built now because they cannot be built later: creating a frame with
     -- secure buttons is one more thing the client refuses mid-fight.
     for _, unit in ipairs(Group.Units()) do
-        local row = ns.Row.Create(unit, anchor)
+        local row = ns.Row.Create(unit, unit == "player" and anchor or partyHolder)
         rows[unit] = row
 
         if RegisterUnitWatch then
@@ -321,6 +332,16 @@ local function layoutAttached()
     return missing
 end
 
+--- Whether the party's rows are hidden right now for being in a raid.
+-- applyRaidDriver (further down) has the game do the hiding; this is for the
+-- bar's stacking, which must not keep a slot for a row nobody can see.
+local function partyHiddenInRaid()
+    if not (ns.db.bar.hideInRaid and IsInRaid) then
+        return false
+    end
+    return ns.Guarded(function() return not not IsInRaid() end, false)
+end
+
 function Group.Layout()
     if not anchor then
         return
@@ -345,12 +366,15 @@ function Group.Layout()
 
     local y = 0
     local placed = 0
+    local partyHidden = partyHiddenInRaid()
 
     for _, unit in ipairs(Group.Units()) do
         local row = rows[unit]
-        -- A suppressed row has no buttons left to show, so giving it a slot
-        -- in the stack would leave a gap the height of a row.
-        if row and ns.Row.Exists(unit) and not ns.Row.Suppressed(unit) then
+        -- A suppressed row has no buttons left to show, and a party row in
+        -- a raid may be hidden, so giving either a slot in the stack would
+        -- leave a gap the height of a row.
+        if row and ns.Row.Exists(unit) and not ns.Row.Suppressed(unit)
+            and not (partyHidden and unit ~= "player") then
             row:ClearAllPoints()
             row:SetPoint("TOPLEFT", anchor, "TOPLEFT", 0, y)
             y = y - (ns.Row.HEIGHT + ROW_GAP)
@@ -497,6 +521,38 @@ function Group.Pending()
     return pending
 end
 
+-- In a raid the party's rows go on hanging off whatever frames the game
+-- gives party1-4, which sit among the raid frames, over the other groups'
+-- names. Your own row stays beside your own frame, out of their way.
+local RAID_DRIVER = "[group:raid] hide; show"
+local raidDriven = false
+
+--- Hide the party's rows in a raid, when the player has asked for that.
+--
+-- A state driver rather than a check in Layout: the game's secure code
+-- judges it, so a group turning into a raid mid-fight hides the rows there
+-- and then, where anything ClickHeal did itself would wait for the fight to
+-- end. It goes on the frame the party's rows hang under, so hiding it hides
+-- all four, each row's own RegisterUnitWatch is left as it was, and your own
+-- row, hanging under the anchor instead, is untouched. Registering it is a
+-- secure write like any other, so only ApplyAll calls this, out of combat.
+local function applyRaidDriver()
+    local wanted = (ns.db.bar.hideInRaid and RegisterStateDriver) and true or false
+    if wanted == raidDriven then
+        return
+    end
+    raidDriven = wanted
+
+    if wanted then
+        RegisterStateDriver(partyHolder, "visibility", RAID_DRIVER)
+    else
+        UnregisterStateDriver(partyHolder, "visibility")
+        -- Unregistering leaves the frame as the driver last set it, which
+        -- inside a raid is hidden.
+        partyHolder:Show()
+    end
+end
+
 --- Write every row's spells and re-stack the rows.
 -- Returns true when it happened, false when it was held for later.
 function Group.ApplyAll()
@@ -524,6 +580,7 @@ function Group.ApplyAll()
     -- /ch reset or drag-stop discards it silently instead of performing it.
     repositionAnchor()
     Group.Layout()
+    applyRaidDriver()
 
     -- Read once for every row: a walk of the whole spellbook.
     local ranks = ns.Spells.Ranks()
@@ -691,6 +748,18 @@ ns.RegisterSetting({
     type = "checkbox",
     name = "Show my own icons",
     tooltip = "Turn this off to keep the party's icons but drop your own -- useful if the row beside your own frame is one you never click.",
+    onChange = function()
+        if ns.Group then ns.Group.ApplyAll() end
+    end,
+})
+
+ns.RegisterSetting({
+    store = "bar",
+    key = "hideInRaid",
+    type = "checkbox",
+    column = "right",
+    name = "Hide the party's icons in a raid",
+    tooltip = "Your group's rows leave the screen while you are in a raid, and come back when the group is a party again -- mid-fight too. Your own row stays. Off, a raid shows the rows for your own group.",
     onChange = function()
         if ns.Group then ns.Group.ApplyAll() end
     end,

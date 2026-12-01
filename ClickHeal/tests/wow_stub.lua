@@ -114,6 +114,13 @@ local function makeWidget(kind, parent, template, env)
     end
     function widget:SetShown(value) self.shown = value and true or false end
     function widget:IsShown() return self.shown end
+    -- Shown, and so is every frame above it: a hidden parent takes its
+    -- children off the screen without touching their own shown flag.
+    function widget:IsVisible()
+        if not self.shown then return false end
+        if self.parent and self.parent.IsVisible then return self.parent:IsVisible() end
+        return true
+    end
 
     function widget:SetScript(name, fn) self.scripts[name] = fn end
     function widget:GetScript(name) return self.scripts[name] end
@@ -1034,6 +1041,75 @@ function stub.newEnv()
 
     function env.UnregisterUnitWatch(frame)
         frame.unitWatched = false
+    end
+
+    -- A visibility state driver: the game's secure code shows or hides the
+    -- frame by macro conditions, in combat as well, since it is the secure
+    -- environment doing it. Only the conditions this addon uses are
+    -- understood; any other raises, so a driver the stub cannot judge is
+    -- never passed off as working. Registering one is a secure write, so it
+    -- is refused in combat the way SetAttribute is.
+    --
+    -- env.__setRaid(true) moves the player into a raid and re-judges every
+    -- driver, as the client's own manager does on its next update.
+    env.__inRaid = false
+    env.__drivers = {}
+
+    function env.IsInRaid() return env.__inRaid end
+
+    local CONDITIONS = {
+        ["group:raid"] = function() return env.__inRaid end,
+    }
+
+    local function judge(values)
+        for clause in values:gmatch("[^;]+") do
+            local condition, action = clause:match("^%s*%[([^%]]*)%]%s*(%S+)%s*$")
+            if not condition then
+                condition, action = "", clause:match("^%s*(%S+)%s*$")
+            end
+            local test = condition == "" and function() return true end
+                or CONDITIONS[condition]
+            assert(test, "the stub cannot judge [" .. condition .. "]")
+            if test() then
+                return action
+            end
+        end
+    end
+
+    local function runDriver(frame)
+        local values = frame.stateDrivers.visibility
+        if values then
+            -- Written straight to the field: the secure manager's Show and
+            -- Hide are not ours, and combat does not refuse them.
+            frame.shown = judge(values) ~= "hide"
+        end
+    end
+
+    function env.RegisterStateDriver(frame, state, values)
+        if env.__inCombat then
+            error("Interface action failed because of an AddOn (RegisterStateDriver blocked during combat lockdown)", 2)
+        end
+        frame.stateDrivers = frame.stateDrivers or {}
+        frame.stateDrivers[state] = values
+        env.__drivers[frame] = true
+        runDriver(frame)
+    end
+
+    function env.UnregisterStateDriver(frame, state)
+        if env.__inCombat then
+            error("Interface action failed because of an AddOn (UnregisterStateDriver blocked during combat lockdown)", 2)
+        end
+        -- Leaves the frame as the driver last set it, as the client does.
+        if frame.stateDrivers then
+            frame.stateDrivers[state] = nil
+        end
+    end
+
+    function env.__setRaid(inRaid)
+        env.__inRaid = inRaid and true or false
+        for frame in pairs(env.__drivers) do
+            runDriver(frame)
+        end
     end
 
     -- Settings -------------------------------------------------------------

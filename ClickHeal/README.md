@@ -243,6 +243,7 @@ the two offsets in Settings nudge them from there.
 | Put my row at the bottom | Whether you sit above the party or below it. Only affects the bar — attached, the unit frames decide the order |
 | Spells | One row per slot. Type a spell's name, or assign it from a row's button instead — drag a spell onto one, or click it up in the spellbook and click the button (see "Icons, and assigning spells" above) |
 | Lock the frame | Stops the bar being dragged by accident. Only affects the bar |
+| Hide the party's icons in a raid | Off by default. Takes the party's rows off the screen while you are in a raid and puts them back when the group is a party again; your own row stays. The game does the hiding, so it happens mid-fight too |
 | Show my mana in Bear and Cat Form | On by default. A mana bar under your rage or energy bar, as wide as it, whenever that bar shows something other than mana, so you can see whether you can shift out and heal. Hidden in caster form, where Blizzard's own bar already shows mana |
 
 Slots are seeded with a starting set the first time you log in, for four
@@ -258,9 +259,16 @@ the first empty slot.
 
 ## Party only
 
-Raid is not supported and is not a setting you are missing. Forty people with
-a five-slot bar each is 200 buttons — taller than a screen stacked, wider than
-one in columns. It needs its own layout, decided by someone who is raiding.
+Raid is not supported. Forty people with a five-slot bar each is 200
+buttons — taller than a screen stacked, wider than one in columns. It needs
+its own layout, decided by someone who is raiding.
+
+What a raid does get is your own group. In a raid the game's party1 to
+party4 are the people in your subgroup, so their rows go on showing, beside
+whatever frames the game gives them — which can land them among the raid
+frames, over the other groups' names. **Hide the party's icons in a raid**
+takes those rows away for as long as you are in one and leaves your own,
+which sits beside your own frame, out of the raid's way.
 
 ## Tests
 

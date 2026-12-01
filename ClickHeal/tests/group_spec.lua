@@ -736,6 +736,143 @@ describe("turning your own icons off", function()
     end)
 end)
 
+describe("hiding in a raid", function()
+    -- In a raid, party1-4 are your own subgroup, so the rows go on showing
+    -- beside whatever frames the game gives those units -- among the raid
+    -- frames, on top of the other groups' names.
+    local function hidingInRaid(ns)
+        ns.db.bar.hideInRaid = true
+        ns.Group.ApplyAll()
+    end
+
+    local function partyVisible(ns)
+        return helpers.rowFor(ns, "party1"):IsVisible()
+    end
+
+    local function ownVisible(ns)
+        return helpers.rowFor(ns, "player"):IsVisible()
+    end
+
+    it("is off by default, so a healer looking after their own group keeps it", function()
+        local ns, env = helpers.loadAddon(FILES)
+        helpers.login(ns, env)
+
+        assertFalse(ns.db.bar.hideInRaid)
+    end)
+
+    it("leaves the rows on screen in a raid while it is off", function()
+        local ns, env = loggedIn()
+        env.__setRaid(true)
+
+        assertTrue(partyVisible(ns))
+        assertTrue(ownVisible(ns))
+    end)
+
+    it("takes the party's rows away in a raid when it is on, and keeps your own", function()
+        local ns, env = loggedIn()
+        hidingInRaid(ns)
+        env.__setRaid(true)
+
+        for _, unit in ipairs({ "party1", "party2", "party3", "party4" }) do
+            assertFalse(helpers.rowFor(ns, unit):IsVisible(), unit)
+        end
+        assertTrue(ownVisible(ns), "your own row is the one you still click")
+    end)
+
+    it("hides them without touching each row's own unit watch", function()
+        -- The rows' own show and hide stay Blizzard's, by unit. What is
+        -- hidden is the frame they hang under.
+        local ns, env = loggedIn()
+        hidingInRaid(ns)
+        env.__setRaid(true)
+
+        assertTrue(helpers.rowFor(ns, "party1"):IsShown())
+        assertTrue(helpers.rowFor(ns, "party1").unitWatched)
+    end)
+
+    it("leaves the rows alone in a party", function()
+        local ns, env = loggedIn()
+        hidingInRaid(ns)
+
+        assertTrue(partyVisible(ns))
+        assertTrue(ownVisible(ns))
+    end)
+
+    it("brings them back when the raid turns into a party", function()
+        local ns, env = loggedIn()
+        hidingInRaid(ns)
+        env.__setRaid(true)
+        env.__setRaid(false)
+
+        assertTrue(partyVisible(ns))
+    end)
+
+    it("hides them when a raid forms mid-fight", function()
+        -- The reason it is a state driver: the game's secure code does the
+        -- hiding, so it happens there and then, where anything ClickHeal did
+        -- itself would be refused until the fight ended.
+        local ns, env = loggedIn()
+        hidingInRaid(ns)
+        env.__setCombat(true)
+
+        env.__setRaid(true)
+
+        assertFalse(partyVisible(ns))
+        assertTrue(ownVisible(ns))
+    end)
+
+    it("starts hidden after logging in inside a raid", function()
+        local ns, env = loggedIn(function(_, env)
+            env.ClickHealDB = { bar = { hideInRaid = true } }
+            env.__inRaid = true
+        end)
+
+        assertFalse(partyVisible(ns))
+        assertTrue(ownVisible(ns))
+    end)
+
+    it("waits for the fight to end when switched on mid-fight", function()
+        local ns, env = loggedIn()
+        env.__setRaid(true)
+        env.__setCombat(true)
+
+        hidingInRaid(ns)
+        assertTrue(partyVisible(ns), "nothing secure is written in combat")
+
+        env.__setCombat(false)
+        assertFalse(partyVisible(ns))
+    end)
+
+    it("puts the rows back when switched off inside a raid", function()
+        local ns, env = loggedIn()
+        hidingInRaid(ns)
+        env.__setRaid(true)
+
+        ns.db.bar.hideInRaid = false
+        ns.Group.ApplyAll()
+
+        assertTrue(partyVisible(ns))
+        env.__setRaid(false)
+        env.__setRaid(true)
+        assertTrue(partyVisible(ns), "and stops watching for the raid")
+    end)
+
+    it("closes your row up to the top of the bar, with no gap where the party was", function()
+        -- Below the party is where selfBottom puts you. With them hidden,
+        -- leaving your row down there would float it under four empty rows.
+        local ns, env = loggedIn(function(_, env)
+            env.ClickHealDB = { bar = { selfBottom = true } }
+        end)
+        env.__setRaid(true)
+        hidingInRaid(ns)
+
+        local _, _, _, _, y = helpers.rowFor(ns, "player"):GetPoint(1)
+        assertEqual(0, y)
+        assertEqual(ns.Row.HEIGHT, ns.Group.Anchor():GetHeight(),
+            "the drag handle covers your row alone")
+    end)
+end)
+
 describe("the icon size reaching the layout", function()
     it("stacks the rows by the new height", function()
         -- Group reads Row.HEIGHT from half a dozen places, so the size has
