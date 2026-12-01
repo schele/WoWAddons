@@ -868,7 +868,7 @@ end
 -- under the icon, and over it when the buff is on them twice.
 --
 -- The unit's auras are gathered once and shared across the row's buttons.
--- Asked per button instead, ten buttons on each of five rows refreshed
+-- Asked per button instead, fifteen buttons on each of five rows refreshed
 -- five times a second would be thousands of calls into the client every
 -- second, nearly all of them repeats.
 --

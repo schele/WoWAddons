@@ -332,6 +332,34 @@ describe("picking a spell instead of typing one", function()
         assertEqual(ns.Slots.MAX, #picks)
     end)
 
+    it("drops the list down from the slot's row", function()
+        local ns = withSpellbook()
+        local slotRow = controlFor(ns, "bar", "spells").slotRows[3]
+        slotRow.bottom = 600
+
+        local picker = openOn(ns, 3)
+
+        local point, relativeTo, relativePoint = picker:GetPoint(1)
+        assertEqual("TOPLEFT", point)
+        assertTrue(relativeTo == slotRow, "hung off the row it fills")
+        assertEqual("BOTTOMLEFT", relativePoint)
+    end)
+
+    it("opens the list upward from a row too near the bottom of the screen", function()
+        -- Fifteen slots reach far down the page, and a list dropping from the
+        -- last of them would run off the screen.
+        local ns = withSpellbook()
+        local slotRow = controlFor(ns, "bar", "spells").slotRows[ns.Slots.MAX]
+        slotRow.bottom = 40
+
+        local picker = openOn(ns, ns.Slots.MAX)
+
+        local point, relativeTo, relativePoint = picker:GetPoint(1)
+        assertEqual("BOTTOMLEFT", point)
+        assertTrue(relativeTo == slotRow)
+        assertEqual("TOPLEFT", relativePoint)
+    end)
+
     it("lists the spells the player knows, in order", function()
         local ns = withSpellbook()
         local picker = openOn(ns, 3)

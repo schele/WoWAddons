@@ -391,7 +391,21 @@ local function openPicker(slot, anchorTo)
     picker.entries = pickerEntries(slot)
     picker.offset = 0
     picker:ClearAllPoints()
-    picker:SetPoint("TOPLEFT", anchorTo, "BOTTOMLEFT", 0, -2)
+
+    -- Down from the row, unless that would run off the bottom of the screen:
+    -- fifteen slots reach far down the page, and the last few, scrolled into
+    -- view, sit too low for the list to drop from. Up from those instead.
+    -- Unknown, it drops, as it always did.
+    local roomBelow = ns.Guarded(function()
+        local bottom = anchorTo:GetBottom()
+        return bottom == nil or bottom >= picker:GetHeight() + 2
+    end, true)
+
+    if roomBelow then
+        picker:SetPoint("TOPLEFT", anchorTo, "BOTTOMLEFT", 0, -2)
+    else
+        picker:SetPoint("BOTTOMLEFT", anchorTo, "TOPLEFT", 0, 2)
+    end
     refreshPicker()
     picker:Show()
 end

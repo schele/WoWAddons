@@ -155,6 +155,7 @@ local function makeWidget(kind, parent, template, env)
     -- Geometry the stub does not otherwise model. A test that needs a frame
     -- to have a top sets one: row.top = 400.
     function widget:GetTop() return self.top end
+    function widget:GetBottom() return self.bottom end
     function widget:GetEffectiveScale() return self.__env.__uiScale or 1 end
     -- Recorded: whether the frame cuts its descendants off at its own edges.
     function widget:SetClipsChildren(value) self.clipsChildren = value and true or false end

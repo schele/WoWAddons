@@ -22,11 +22,12 @@ describe("the slot count", function()
         assertEqual(6, ns.Slots.DEFAULT_COUNT)
     end)
 
-    it("goes up to ten", function()
+    it("goes up to fifteen", function()
         -- Pinned for the same reason: eight was too few for a druid's heals,
-        -- buffs, cures and both resurrections.
+        -- buffs, cures and both resurrections, and ten filled up as soon as
+        -- Innervate joined them.
         local ns = loggedIn()
-        assertEqual(10, ns.Slots.MAX)
+        assertEqual(15, ns.Slots.MAX)
     end)
 
     it("clamps above the maximum", function()
