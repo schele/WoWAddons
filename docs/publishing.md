@@ -91,7 +91,9 @@ Each version's dates and boundaries come from the git history of
 `wago-uploads.json`. Its lines are the subjects of the commits that touched
 the addon's folder, with the `Name:` in front taken off. A commit that
 mentions Wago (an "on Wago as" commit, a project ID, screenshots for the
-Wago page) is left out. The code is in
+Wago page) is left out, and so is one named for other addons only, which
+touched this one in passing (ChatCopy's rename changed a comment in
+ClickHeal). The code is in
 [tools/WagoChangelog.ps1](../tools/WagoChangelog.ps1), and its tests run
 with:
 

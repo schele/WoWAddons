@@ -8,13 +8,38 @@ $script:changelogPrefix = '^[A-Z]\w*(?:(?:, | and )[A-Z]\w*)*:\s+'
 $script:changelogRepo = Split-Path $PSScriptRoot -Parent
 
 <#
+    Whether $Prefix ("ChatCopy: ", "ForeverPanel and AutoVendor: ") names
+    only other addons than $Name: at least one of its names is an addon (a
+    folder holding its .toc), and $Name is not among them. "Icons: " names
+    no addon, so it is not.
+#>
+function Test-OtherAddonsPrefix([string]$Prefix, [string]$Name) {
+    $names = ($Prefix -replace ':\s+$', '') -split ', | and '
+    if ($names -contains $Name) {
+        return $false
+    }
+    foreach ($other in $names) {
+        if (Test-Path (Join-Path $script:changelogRepo "$other\$other.toc")) {
+            return $true
+        }
+    }
+    return $false
+}
+
+<#
     One commit subject as a changelog line, "- <subject>", without the addon
     names in front and with a capital first letter. $null for a commit about
     publishing: every subject that mentions Wago ("on Wago as", its project
-    ID, screenshots for its Wago page) is one.
+    ID, screenshots for its Wago page) is one. Given the addon's $Name, also
+    $null for a commit named for other addons only: one that touched this
+    addon in passing, as ChatCopy's rename did a comment in ClickHeal, and
+    whose subject read here would describe the other addon.
 #>
-function ConvertTo-ChangelogLine([string]$Subject) {
+function ConvertTo-ChangelogLine([string]$Subject, [string]$Name = "") {
     if ($Subject -match '\bWago\b') {
+        return $null
+    }
+    if ($Name -and $Subject -match $script:changelogPrefix -and (Test-OtherAddonsPrefix $Matches[0] $Name)) {
         return $null
     }
     $text = ($Subject -replace $script:changelogPrefix, '').Trim()
@@ -99,9 +124,10 @@ function Get-WagoReleases([string]$Name, [hashtable]$Current = $null, [string]$U
 
 # The changelog lines of the commits in $Range that touched $Folder, newest
 # first. Merges are left out: their subjects say nothing about the addon.
+# The folder is named for the addon, as commit subjects name it.
 function Get-ChangelogLines([string]$Range, [string]$Folder) {
     $subjects = Invoke-ChangelogGit @("log", "--no-merges", "--format=%s", $Range, "--", $Folder)
-    $subjects | ForEach-Object { ConvertTo-ChangelogLine $_ } | Where-Object { $_ }
+    $subjects | ForEach-Object { ConvertTo-ChangelogLine $_ $Folder } | Where-Object { $_ }
 }
 
 <#

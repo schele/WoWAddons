@@ -18,6 +18,20 @@ Describe "ConvertTo-ChangelogLine" {
     It "keeps a subject with no prefix" {
         ConvertTo-ChangelogLine "fix the popup" | Should BeExactly "- Fix the popup"
     }
+    It "leaves out a commit named for other addons only" {
+        # ChatCopy's rename touched a comment in ClickHeal; its subject is
+        # about ChatCopy, and read in ClickHeal's changelog it misleads.
+        ConvertTo-ChangelogLine "ChatCopy: any chat window's text in a box to copy" "ClickHeal" | Should BeNullOrEmpty
+        ConvertTo-ChangelogLine "ChatCopy and BankBags: one frame between them" "ClickHeal" | Should BeNullOrEmpty
+    }
+    It "keeps a commit that names this addon among others" {
+        ConvertTo-ChangelogLine "ForeverPanel, AutoVendor and MailHandler: honor on the bar" "AutoVendor" |
+            Should BeExactly "- Honor on the bar"
+    }
+    It "keeps a commit whose prefix is not an addon's name" {
+        ConvertTo-ChangelogLine "Icons: one tool draws every icon" "ClickHeal" |
+            Should BeExactly "- One tool draws every icon"
+    }
     It "leaves out publishing commits" {
         ConvertTo-ChangelogLine "ForeverPanel: on Wago as 0.6.0" | Should BeNullOrEmpty
         ConvertTo-ChangelogLine "LFGBoard: its Wago project ID" | Should BeNullOrEmpty
