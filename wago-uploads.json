@@ -1,7 +1,7 @@
 {
     "AutoVendor":  {
-                       "version":  "0.5.0",
-                       "commit":  "d96d07ff0799c538bf768ac1a5373617ca8a6108"
+                       "version":  "0.6.0",
+                       "commit":  "d28c071323e33d8720e80d22a663cb7922b2a611"
                    },
     "BankBags":  {
                      "version":  "0.3.3",
@@ -12,8 +12,8 @@
                      "commit":  "87c698984ee60217d719b9cd05fc2eef8d26a7c2"
                  },
     "ClickHeal":  {
-                      "version":  "0.2.2",
-                      "commit":  "5c15c828fdd0b0f8b225bf6b23cb0b8fdb0df266"
+                      "version":  "0.3.0",
+                      "commit":  "d28c071323e33d8720e80d22a663cb7922b2a611"
                   },
     "FishingForever":  {
                            "version":  "0.4.0",
