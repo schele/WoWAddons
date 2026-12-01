@@ -69,6 +69,15 @@ local function makeWidget(kind, parent, template)
     function widget:GetVerticalScroll() return self.verticalScroll or 0 end
     function widget:SetShown(value) if value then self:Show() else self:Hide() end end
     function widget:SetHighlightTexture(texture, mode) self.highlight = texture end
+    -- For the minimap button: dragged and clicked with the left button,
+    -- placed by the minimap's centre at a scale of 1.
+    function widget:RegisterForDrag(...) self.drag = { ... } end
+    function widget:RegisterForClicks(...) self.clicks = { ... } end
+    function widget:SetFrameStrata(value) self.strata = value end
+    function widget:SetFrameLevel(value) self.frameLevel = value end
+    function widget:GetCenter() return self.centerX or 0, self.centerY or 0 end
+    function widget:GetEffectiveScale() return 1 end
+    function widget:GetWidth() return self.width or 0 end
     function widget:SetJustifyH(value) self.justifyH = value end
     function widget:SetTexture(value) self.texture = value end
     function widget:GetTexture() return self.texture end
@@ -151,6 +160,10 @@ function stub.newEnv(saved)
         end
         table.insert(env.__printed, table.concat(pieces, " "))
     end
+
+    -- Where the mouse is, in screen pixels, as a test sets it.
+    env.__cursorX, env.__cursorY = 0, 0
+    function env.GetCursorPosition() return env.__cursorX, env.__cursorY end
 
     -- Templates this client lacks, when a test says so: asking for one
     -- raises, as the client does.

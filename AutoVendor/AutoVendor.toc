@@ -18,3 +18,4 @@ DealsTab.lua
 Incoming.lua
 Picker.lua
 Settings.lua
+Minimap.lua

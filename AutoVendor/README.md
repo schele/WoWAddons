@@ -151,8 +151,11 @@ An item number works here too: `/av junk 2589`.
 
 ## The settings page
 
-`/av settings`, or Options, AddOns, AutoVendor. It has the four switches as
-checkboxes, the Vendor deals tab's least profit as a slider, the keep list with a button beside each item to sell it again,
+`/av settings`, Options, AddOns, AutoVendor, or a click on the AutoVendor
+button on the minimap's rim, which a second click closes again; drag that
+button to slide it round the rim. The page has the four switches as
+checkboxes, the Vendor deals tab's least profit as a slider, a **Show the
+minimap button** checkbox (`/av minimap` does the same), the keep list with a button beside each item to sell it again,
 and the junk list with a button beside each item to stop selling it. Past
 eight items the junk list scrolls in a box of its own, so the bags below
 stay in reach. Each listed item shows its icon and its name in its quality's

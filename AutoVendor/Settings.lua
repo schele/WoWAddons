@@ -31,6 +31,10 @@ local SLIDER_INDENT = 30
 local SLIDER_WIDTH = 200
 local SLIDER_ENDS = 14
 local SLIDER_ROW = 52
+-- The minimap box, under the slider: clear of the slider's end labels, then
+-- a box's height.
+local MINIMAP_GAP = 4
+local MINIMAP_ROW = MINIMAP_GAP + ROW_HEIGHT
 -- The most junk list rows the page shows at once. The rest scroll inside the
 -- list's box, so the bags below stay in reach however long the list grows.
 local JUNK_ROWS = 8
@@ -347,7 +351,7 @@ end
 -- `gridHeight` is how tall the bag grid stands.
 local function pageHeight(gridHeight)
     local top = PADDING + ROW_HEIGHT + Panel.hint:GetStringHeight()
-    local switches = SWITCH_GAP + 4 * ROW_HEIGHT + CHECK_STEP + SLIDER_ROW
+    local switches = SWITCH_GAP + 4 * ROW_HEIGHT + CHECK_STEP + SLIDER_ROW + MINIMAP_ROW
     local bags = SECTION_GAP + Panel.bagsHeading:GetStringHeight() + LIST_GAP + gridHeight
     return top + switches + listHeight(keepList) + listHeight(junkList) + bags + PADDING
 end
@@ -373,6 +377,7 @@ function Panel.Refresh()
     Panel.repair:SetChecked(ns.db.repair)
     Panel.undercut:SetChecked(ns.db.undercut)
     Panel.deals:SetChecked(ns.db.deals)
+    Panel.minimap:SetChecked(not ns.db.minimap.hide)
     Panel.SyncSlider()
 
     fillList(keepList, ns.Keep.All())
@@ -480,15 +485,20 @@ local function ensureBuilt()
         ns.DealsTab.SetEnabled(value)
     end)
     buildSlider()
+    -- Back out by the slider's indent, in line with the boxes above it, and
+    -- below the labels at the slider's two ends.
+    Panel.minimap = addCheckbox("Show the minimap button", Panel.minProfit, -SLIDER_INDENT, -SLIDER_ENDS - MINIMAP_GAP, function(value)
+        ns.MinimapButton.SetHidden(not value)
+    end)
 
     keepList = makeList("Never sold",
         "Nothing is kept. To keep an item, type /av keep and Shift-click it.",
         "Sell again", function(itemID)
             ns.Keep.Remove(itemID)
         end, Panel.rows)
-    -- Back by the margin, and less of a gap than under the description: the
-    -- box's empty margin below makes up the rest.
-    keepList.heading:SetPoint("TOPLEFT", Panel.minProfit, "BOTTOMLEFT", -SLIDER_INDENT, -SECTION_GAP - SLIDER_ENDS)
+    -- Less of a gap than under the description: the box's empty margin
+    -- below makes up the rest.
+    keepList.heading:SetPoint("TOPLEFT", Panel.minimap, "BOTTOMLEFT", 0, -SECTION_GAP + CHECK_STEP)
     Panel.heading = keepList.heading
     Panel.empty = keepList.empty
 
@@ -645,6 +655,21 @@ function ns.OpenSettings()
 
     Settings.OpenToCategory(category:GetID())
     Panel.Refresh()
+end
+
+--- Close the page if the options window is showing it, or open it: the
+-- minimap button's click. Another addon's page up counts as closed, so the
+-- click turns the window to this one.
+function ns.ToggleSettings()
+    if onScreen() and SettingsPanel and SettingsPanel:IsShown() then
+        if HideUIPanel then
+            HideUIPanel(SettingsPanel)
+        else
+            SettingsPanel:Hide()
+        end
+        return
+    end
+    ns.OpenSettings()
 end
 
 ns.RegisterCommand("settings", "open the settings page", function()

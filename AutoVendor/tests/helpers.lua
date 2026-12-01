@@ -14,6 +14,7 @@ M.FILES = {
     "Incoming.lua",
     "Picker.lua",
     "Settings.lua",
+    "Minimap.lua",
 }
 
 --- Load the addon's files into a stubbed client, in .toc order, each chunk
