@@ -4,6 +4,7 @@ local addonName, ns = ...
 -- /av sell and /av repair flip, as checkboxes, the keep list, each item with
 -- a button that sells it again, the way /av unkeep does, and the junk list,
 -- each item with a button that stops selling it, the way /av unjunk does.
+-- The junk list grows long, so past JUNK_ROWS it scrolls in a box of its own.
 
 local PADDING = 16
 -- Big enough to read as a logo beside a GameFontNormalLarge title without
@@ -30,6 +31,11 @@ local SLIDER_INDENT = 30
 local SLIDER_WIDTH = 200
 local SLIDER_ENDS = 14
 local SLIDER_ROW = 52
+-- The most junk list rows the page shows at once. The rest scroll inside the
+-- list's box, so the bags below stay in reach however long the list grows.
+local JUNK_ROWS = 8
+-- How far a turn of the mouse wheel scrolls that box: two rows.
+local WHEEL_STEP = 2 * ITEM_HEIGHT
 
 local Panel = {}
 ns.SettingsPanel = Panel
@@ -134,10 +140,75 @@ local function sorted(list)
     return items
 end
 
+--- How far a boxed list scrolls: the rows below its box.
+local function scrollRange(list)
+    return math.max(0, (list.shown or 0) - list.maxRows) * ITEM_HEIGHT
+end
+
+--- Scroll a boxed list to `offset`, kept within its rows. The bar first:
+-- moving it scrolls the box too, and leaves its thumb in the right place.
+local function scrollTo(list, offset)
+    offset = math.max(0, math.min(scrollRange(list), offset))
+    local bar = list.scroll.ScrollBar
+    if bar and bar.SetValue then
+        bar:SetValue(offset)
+    end
+    list.scroll:SetVerticalScroll(offset)
+end
+
+--- Give a list a box of its own that shows `maxRows` rows and scrolls the
+-- rest, its rows made in the box rather than on the page. On a client
+-- without the scroll template the list stays on the page, every row shown.
+local function addBox(list, maxRows)
+    local ok, scroll = pcall(CreateFrame, "ScrollFrame", nil, content, "UIPanelScrollFrameTemplate")
+    if not (ok and scroll and scroll.SetScrollChild) then
+        return
+    end
+    -- As wide as the rows. The template hangs its bar outside, on the right.
+    local width = PANEL_WIDTH - PADDING * 2
+    scroll:SetPoint("TOPLEFT", list.heading, "BOTTOMLEFT", 0, -LIST_GAP)
+    scroll:SetSize(width, ITEM_HEIGHT)
+
+    local box = CreateFrame("Frame", nil, scroll)
+    box:SetSize(width, ITEM_HEIGHT)
+    scroll:SetScrollChild(box)
+
+    list.scroll, list.box, list.maxRows = scroll, box, maxRows
+
+    -- The bar only while rows are out of sight. The template shows it
+    -- greyed out otherwise; this runs after its handler.
+    function list.fitBar()
+        if scroll.ScrollBar then
+            scroll.ScrollBar:SetShown(scrollRange(list) > 0)
+        end
+    end
+    scroll:HookScript("OnScrollRangeChanged", list.fitBar)
+    scroll:HookScript("OnShow", list.fitBar)
+
+    -- Row by row rather than the template's half a box. At either end the
+    -- turn goes on to the page, so a list under the mouse never stops the
+    -- page scrolling.
+    scroll:EnableMouseWheel(true)
+    scroll:SetScript("OnMouseWheel", function(self, delta)
+        local now = self:GetVerticalScroll() or 0
+        local target = math.max(0, math.min(scrollRange(list), now - delta * WHEEL_STEP))
+        if math.abs(target - now) < 0.5 then
+            local page = Panel.scroll
+            local onWheel = page and page:GetScript("OnMouseWheel")
+            if onWheel then
+                onWheel(page, delta)
+            end
+            return
+        end
+        scrollTo(list, target)
+    end)
+end
+
 --- A list on the page: its heading, the words shown while it is empty, and
--- a row per item with a button that takes the item off (`remove`).
-local function makeList(headingText, emptyText, buttonText, remove, rows)
-    local list = { rows = rows, buttonText = buttonText, remove = remove }
+-- a row per item with a button that takes the item off (`remove`). With
+-- `maxRows`, it shows that many rows at most and scrolls the rest.
+local function makeList(headingText, emptyText, buttonText, remove, rows, maxRows)
+    local list = { rows = rows, buttonText = buttonText, remove = remove, shown = 0 }
 
     list.heading = content:CreateFontString(nil, "ARTWORK", "GameFontNormal")
     list.heading:SetText(headingText)
@@ -148,13 +219,21 @@ local function makeList(headingText, emptyText, buttonText, remove, rows)
     list.empty:SetWidth(PANEL_WIDTH - PADDING * 2)
     list.empty:SetJustifyH("LEFT")
     list.empty:SetText(emptyText)
+
+    if maxRows then
+        addBox(list, maxRows)
+    end
     return list
 end
 
 local function addRow(list, index)
-    local frame = CreateFrame("Frame", nil, content)
+    local frame = CreateFrame("Frame", nil, list.box or content)
     frame:SetSize(PANEL_WIDTH - PADDING * 2, ITEM_HEIGHT)
-    frame:SetPoint("TOPLEFT", list.heading, "BOTTOMLEFT", 0, -LIST_GAP - (index - 1) * ITEM_HEIGHT)
+    if list.box then
+        frame:SetPoint("TOPLEFT", list.box, "TOPLEFT", 0, -(index - 1) * ITEM_HEIGHT)
+    else
+        frame:SetPoint("TOPLEFT", list.heading, "BOTTOMLEFT", 0, -LIST_GAP - (index - 1) * ITEM_HEIGHT)
+    end
 
     local button = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
     button:SetSize(BUTTON_WIDTH, 20)
@@ -222,19 +301,40 @@ local function fillList(list, saved)
     else
         list.empty:Hide()
     end
+
+    if list.scroll then
+        -- The box as tall as the rows, up to maxRows of them; the rows as
+        -- tall as they are. Hidden with nothing in it, under the empty line.
+        list.box:SetHeight(math.max(#items, 1) * ITEM_HEIGHT)
+        list.scroll:SetHeight(math.max(math.min(#items, list.maxRows), 1) * ITEM_HEIGHT)
+        list.scroll:SetShown(#items > 0)
+        -- Where it was, as far as the list still reaches: taking an item off
+        -- leaves the rows around it in view.
+        scrollTo(list, list.scroll:GetVerticalScroll() or 0)
+        list.fitBar()
+    end
 end
 
---- The last thing a list shows: its bottom row, or its empty line.
+--- How many rows a list shows on the page: all of them, or as many as its
+-- box has room for.
+local function rowsInView(list)
+    if list.scroll then
+        return math.min(list.shown, list.maxRows)
+    end
+    return list.shown
+end
+
+--- The last thing a list shows: its box, its bottom row, or its empty line.
 local function lastOf(list)
     if list.shown > 0 then
-        return list.rows[list.shown].frame
+        return list.scroll or list.rows[list.shown].frame
     end
     return list.empty
 end
 
 --- How tall a list stands, from the gap above its heading to its last line.
 local function listHeight(list)
-    local below = list.shown > 0 and list.shown * ITEM_HEIGHT or list.empty:GetStringHeight()
+    local below = list.shown > 0 and rowsInView(list) * ITEM_HEIGHT or list.empty:GetStringHeight()
     return SECTION_GAP + list.heading:GetStringHeight() + LIST_GAP + below
 end
 
@@ -396,9 +496,10 @@ local function ensureBuilt()
         "Nothing is always sold. Click an item in your bags below to add it.",
         "Stop selling", function(itemID)
             ns.Junk.Remove(itemID)
-        end, Panel.junkRows)
+        end, Panel.junkRows, JUNK_ROWS)
     Panel.junkHeading = junkList.heading
     Panel.junkEmpty = junkList.empty
+    Panel.junkScroll = junkList.scroll
 
     -- The bags, to pick more from.
     local bagsHeading = content:CreateFontString(nil, "ARTWORK", "GameFontNormal")

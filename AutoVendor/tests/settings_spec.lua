@@ -370,16 +370,176 @@ describe("the page's junk list", function()
         assertEqual(panel.empty, (anchor(panel.junkHeading)))
     end)
 
-    it("puts its rows just under its heading", function()
+    it("puts its rows just under its heading, in a box of their own", function()
         local ns, env = loggedIn()
         helpers.command(env, "junk 2589")
         local panel = ns.SettingsPanel
         panel.panel:Show()
 
+        local to, where, y = anchor(panel.junkScroll)
+        assertEqual(panel.junkHeading, to)
+        assertEqual("BOTTOMLEFT", where)
+        assertEqual(-8, y)
+        local row, top, rowY = anchor(panel.junkRows[1].frame)
+        assertEqual(panel.junkScroll.scrollChild, row)
+        assertEqual("TOPLEFT", top)
+        assertEqual(0, rowY)
+        assertEqual(panel.junkHeading, (anchor(panel.junkEmpty)))
+    end)
+end)
+
+--- `count` white items of their own on the junk list, ids from 5001, named
+-- so they sort in that order.
+local function manyJunk(ns, env, count)
+    for index = 1, count do
+        local id = 5000 + index
+        env.__items[id] = { name = string.format("Item %02d", index), quality = 1, price = 1 }
+        ns.Junk.Add(id, env.__items[id].name)
+    end
+end
+
+--- A turn of the mouse wheel over `frame`: 1 up, -1 down.
+local function wheel(frame, delta)
+    frame.scripts.OnMouseWheel(frame, delta)
+end
+
+describe("a long junk list", function()
+    it("shows eight rows and scrolls the rest inside its box", function()
+        local ns, env, panel = opened()
+        manyJunk(ns, env, 10)
+
+        local scroll = panel.junkScroll
+        assertEqual("UIPanelScrollFrameTemplate", scroll.template)
+        assertEqual(panel.content, scroll.parent)
+        assertEqual(scroll.scrollChild, panel.junkRows[10].frame.parent)
+        assertEqual(8 * 24, scroll:GetHeight())
+        assertEqual(10 * 24, scroll.scrollChild:GetHeight())
+        assertTrue(scroll.ScrollBar:IsShown(), "a scroll bar for the rows out of sight")
+    end)
+
+    it("fits its box to the rows, with no scroll bar, at eight or fewer", function()
+        local ns, env, panel = opened()
+        manyJunk(ns, env, 3)
+
+        assertEqual(3 * 24, panel.junkScroll:GetHeight())
+        assertFalse(panel.junkScroll.ScrollBar:IsShown())
+
+        manyJunk(ns, env, 8)
+        assertEqual(8 * 24, panel.junkScroll:GetHeight())
+        assertFalse(panel.junkScroll.ScrollBar:IsShown())
+    end)
+
+    it("stops the page growing past eight rows", function()
+        local ns, env, panel = opened()
+        manyJunk(ns, env, 8)
+        local eight = panel.content:GetHeight()
+
+        manyJunk(ns, env, 12)
+
+        assertEqual(eight, panel.content:GetHeight())
+    end)
+
+    it("puts the bags under its box", function()
+        local ns, env, panel = opened()
+        manyJunk(ns, env, 10)
+
+        local point = panel.bagsHeading.points[#panel.bagsHeading.points]
+        assertEqual(panel.junkScroll, point[2])
+        assertEqual("BOTTOMLEFT", point[3])
+    end)
+
+    it("hides its box while the list is empty", function()
+        local ns, env, panel = opened()
+        manyJunk(ns, env, 2)
+        assertTrue(panel.junkScroll:IsShown())
+
+        ns.Junk.Remove(5001)
+        ns.Junk.Remove(5002)
+
+        assertFalse(panel.junkScroll:IsShown())
+        assertTrue(panel.junkEmpty:IsShown())
+        assertEqual(panel.junkEmpty, (anchor(panel.bagsHeading)))
+    end)
+
+    it("scrolls two rows a turn of the wheel, and no further than its end", function()
+        local ns, env, panel = opened()
+        manyJunk(ns, env, 11)
+        local scroll = panel.junkScroll
+
+        wheel(scroll, -1)
+        assertEqual(48, scroll:GetVerticalScroll())
+        wheel(scroll, -1)
+        assertEqual(72, scroll:GetVerticalScroll(), "three rows out of sight, and no more")
+        wheel(scroll, 1)
+        assertEqual(24, scroll:GetVerticalScroll())
+        wheel(scroll, 1)
+        assertEqual(0, scroll:GetVerticalScroll())
+    end)
+
+    it("hands the wheel on to the page at either end", function()
+        local ns, env, panel = opened()
+        manyJunk(ns, env, 10)
+        local scroll = panel.junkScroll
+        local turns = {}
+        panel.scroll:SetScript("OnMouseWheel", function(_, delta)
+            turns[#turns + 1] = delta
+        end)
+
+        wheel(scroll, 1)
+        assertEqual("1", table.concat(turns, " "), "at the top, up scrolls the page")
+        assertEqual(0, scroll:GetVerticalScroll())
+
+        wheel(scroll, -1)
+        wheel(scroll, -1)
+        assertEqual("1 -1", table.concat(turns, " "), "at the bottom, down scrolls the page")
+        assertEqual(48, scroll:GetVerticalScroll())
+    end)
+
+    it("hands every turn of the wheel to the page while it all fits", function()
+        local ns, env, panel = opened()
+        manyJunk(ns, env, 3)
+        local turns = 0
+        panel.scroll:SetScript("OnMouseWheel", function()
+            turns = turns + 1
+        end)
+
+        wheel(panel.junkScroll, -1)
+
+        assertEqual(1, turns)
+        assertEqual(0, panel.junkScroll:GetVerticalScroll())
+    end)
+
+    it("keeps its place as items come off, as far as the list still reaches", function()
+        local ns, env, panel = opened()
+        manyJunk(ns, env, 10)
+        local scroll = panel.junkScroll
+        wheel(scroll, -1)
+        assertEqual(48, scroll:GetVerticalScroll())
+
+        ns.Junk.Remove(5010)
+        assertEqual(24, scroll:GetVerticalScroll())
+        assertTrue(scroll.ScrollBar:IsShown())
+
+        ns.Junk.Remove(5009)
+        assertEqual(0, scroll:GetVerticalScroll())
+        assertFalse(scroll.ScrollBar:IsShown())
+    end)
+
+    it("lists every item on the page itself on a client without the scroll template", function()
+        local ns, env = helpers.loadAddon()
+        env.__missingTemplates.UIPanelScrollFrameTemplate = true
+        helpers.login(env)
+        local panel = ns.SettingsPanel
+        panel.panel:Show()
+        manyJunk(ns, env, 10)
+
+        assertNil(panel.junkScroll)
+        assertEqual(panel.panel, panel.junkRows[10].frame.parent)
         local to, where = anchor(panel.junkRows[1].frame)
         assertEqual(panel.junkHeading, to)
         assertEqual("BOTTOMLEFT", where)
-        assertEqual(panel.junkHeading, (anchor(panel.junkEmpty)))
+        assertEqual("Item 01, Item 02, Item 03, Item 04, Item 05, Item 06, Item 07, Item 08, Item 09, Item 10",
+            shownJunk(panel))
     end)
 end)
 

@@ -68,7 +68,7 @@ describe("the bag grid", function()
 
         assertEqual("In your bags (click to always sell)", panel.bagsHeading:GetText())
         local point = panel.bagsHeading.points[#panel.bagsHeading.points]
-        assertEqual(panel.junkRows[1].frame, point[2])
+        assertEqual(panel.junkScroll, point[2])
         assertEqual("BOTTOMLEFT", point[3])
         assertEqual(-12, point[5])
         assertEqual(panel.bagsHeading, ns.Picker.frame.points[1][2])

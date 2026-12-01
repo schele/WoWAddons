@@ -61,10 +61,12 @@ local function makeWidget(kind, parent, template)
     function widget:SetAllPoints(target) self.allPoints = target or true end
     -- A line of text, whatever it says: enough for a page to add up heights.
     function widget:GetStringHeight() return 12 end
-    -- A scroll frame: what it scrolls, and nothing to scroll by.
+    -- A scroll frame: what it scrolls, how far it is scrolled, and nothing
+    -- to scroll by as far as the client's own range goes.
     function widget:SetScrollChild(child) self.scrollChild = child end
     function widget:GetVerticalScrollRange() return 0 end
     function widget:SetVerticalScroll(value) self.verticalScroll = value end
+    function widget:GetVerticalScroll() return self.verticalScroll or 0 end
     function widget:SetShown(value) if value then self:Show() else self:Hide() end end
     function widget:SetHighlightTexture(texture, mode) self.highlight = texture end
     function widget:SetJustifyH(value) self.justifyH = value end
@@ -150,7 +152,14 @@ function stub.newEnv(saved)
         table.insert(env.__printed, table.concat(pieces, " "))
     end
 
+    -- Templates this client lacks, when a test says so: asking for one
+    -- raises, as the client does.
+    env.__missingTemplates = {}
+
     function env.CreateFrame(kind, name, parent, template)
+        if template and env.__missingTemplates[template] then
+            error("Couldn't find inherited node \"" .. template .. "\"", 2)
+        end
         local frame = makeWidget(kind or "Frame", parent, template)
         frame.frameName = name
         table.insert(env.__frames, frame)
@@ -160,6 +169,10 @@ function stub.newEnv(saved)
         if template == "AuctionHouseFrameDisplayModeTabTemplate" and parent and parent.Tabs then
             table.insert(parent.Tabs, frame)
             frame:SetScript("OnClick", function(self) parent:SetDisplayMode(self.displayMode) end)
+        end
+        -- The scroll template's bar, shown to begin with.
+        if template == "UIPanelScrollFrameTemplate" then
+            frame.ScrollBar = makeWidget("Slider", frame)
         end
         -- The options slider's own labels: its two ends and its name.
         if template == "OptionsSliderTemplate" then
