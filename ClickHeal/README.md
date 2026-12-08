@@ -51,6 +51,24 @@ cannot land go dark while the rest stay lit. Someone the game cannot see at
 all, outside the instance you are in or in another zone, has every icon
 dark.
 
+An icon you cannot pay for goes grey and dark, and clicking it does nothing,
+the way the action bars' own buttons dim when you are out of mana. It is judged
+per spell and by the rank that button casts, so a Mark of the Wild on a
+low-level party member, a cheaper rank, stays lit while the top rank on
+someone else's row is grey. Only mana counts: a spell that is unusable for any
+other reason, a cooldown for one, stays lit. The game's buttons cannot be
+disabled in combat, which is when mana runs out, so the click is stopped by a
+plain frame of ClickHeal's own laid over the icon. It still takes a spell you
+drop or click onto it, so an empty-mana slot can be reassigned.
+
+Hovering a button shows the game's own tooltip for its spell -- rank, mana cost,
+range, cast time and what it does -- dimmed or not, in combat too. It is the
+rank that button casts, so a lower rank on a low-level party member shows the
+lower cost. It sits where the game puts the tooltips of its own buttons, the
+corner of the screen by default, so it does not cover the rest of the row. On
+a client that will not show a spell by its ID it shows the spell's name. The
+**Show spell tooltips** setting turns it off.
+
 Both depend on the client being willing to answer, and some are not: range in
 particular comes back on some clients as a value an addon is not allowed to
 read. ClickHeal does not guess. Where it cannot tell, it leaves the icon lit,
@@ -236,6 +254,7 @@ the two offsets in Settings nudge them from there.
 |---|---|
 | Buttons per player | How many slots each row shows, 1 to 15, six by default |
 | Icon size | How big each spell icon is, 12 to 48. Blizzard's own action buttons are 36; these default to 24 because five rows of them sit beside five unit frames |
+| Show spell tooltips | On by default. Hovering a spell button shows the game's own tooltip for it: rank, mana cost, range and cast time. Dimmed buttons show it too |
 | Sit beside the party frames | On by default. Hangs the icons off Blizzard's unit frames. Turn it off for the addon's own draggable bar. Falls back to the bar by itself if your UI has no party frames |
 | Distance from the frame | How far right of the unit frame the icons sit. Negative puts them on the left |
 | Height against the frame | How far above the middle of the unit frame the icons sit. Negative puts them below |

@@ -309,6 +309,71 @@ describe("asking whether a spell can reach a unit", function()
     end)
 end)
 
+describe("asking whether the player lacks the mana for a spell", function()
+    it("reports a spell the player cannot pay for", function()
+        local ns, env = loggedIn()
+        env.__noMana["Rejuvenation"] = true
+        assertEqual(true, ns.Spells.LacksMana("Rejuvenation"))
+    end)
+
+    it("reports a spell the player can pay for", function()
+        local ns = loggedIn()
+        assertEqual(false, ns.Spells.LacksMana("Rejuvenation"))
+    end)
+
+    it("asks by ID as readily as by name, since a lower rank is cast by ID", function()
+        local ns, env = loggedIn()
+        env.__noMana["5232"] = true
+        assertEqual(true, ns.Spells.LacksMana(5232))
+        assertEqual(false, ns.Spells.LacksMana(1126))
+    end)
+
+    it("does not call a spell unaffordable for any other reason it is unusable", function()
+        -- Usable is false for a stance, a missing reagent, a target that
+        -- cannot be had; only the second answer is about power.
+        local ns, env = loggedIn()
+        env.C_Spell.IsSpellUsable = function() return false, false end
+        assertEqual(false, ns.Spells.LacksMana("Rejuvenation"))
+    end)
+
+    it("falls back to the old global, which answered usable and no-mana", function()
+        local ns, env = loggedIn()
+        env.C_Spell.IsSpellUsable = nil
+
+        env.IsUsableSpell = function() return false, true end
+        assertEqual(true, ns.Spells.LacksMana("Rejuvenation"))
+
+        env.IsUsableSpell = function() return true, false end
+        assertEqual(false, ns.Spells.LacksMana("Rejuvenation"))
+    end)
+
+    it("says nothing when neither API exists", function()
+        local ns, env = loggedIn()
+        env.C_Spell.IsSpellUsable = nil
+        assertNil(ns.Spells.LacksMana("Rejuvenation"))
+    end)
+
+    it("says nothing when the client keeps the answer secret", function()
+        -- nil is "cannot tell" and must never dim, as with range: a healer
+        -- told they cannot afford a spell they can loses the cast.
+        local ns, env = loggedIn()
+        env.C_Spell.IsSpellUsable = function() error("secret boolean value") end
+        assertNil(ns.Spells.LacksMana("Rejuvenation"))
+    end)
+
+    it("says nothing when the client gives no answer for the spell", function()
+        local ns, env = loggedIn()
+        env.C_Spell.IsSpellUsable = function() return nil end
+        assertNil(ns.Spells.LacksMana("Rejuvenation"))
+    end)
+
+    it("says nothing for a missing spell", function()
+        local ns = loggedIn()
+        assertNil(ns.Spells.LacksMana(""))
+        assertNil(ns.Spells.LacksMana(nil))
+    end)
+end)
+
 describe("knowing which debuffs a spell removes", function()
     it("names the dispel types each class's cures remove", function()
         local ns = loggedIn()

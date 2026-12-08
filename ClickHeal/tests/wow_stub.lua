@@ -232,6 +232,9 @@ local function makeWidget(kind, parent, template, env)
     function widget:GetTexture() return self.texture end
     function widget:SetTexCoord(...) self.texCoord = { ... } end
     function widget:SetVertexColor(r, g, b, a) self.vertexColor = { r, g, b, a } end
+    -- Recorded as a boolean, like the real call: grey is how an icon says
+    -- "not now" apart from range's plain darkening.
+    function widget:SetDesaturated(value) self.desaturated = value and true or false end
     function widget:SetBlendMode(mode) self.blendMode = mode end
 
     -- An animation group belongs to the region it was made on, and each
@@ -316,6 +319,37 @@ function stub.newEnv()
     env._G = env
 
     env.UIParent = makeWidget("Frame", nil, nil, env)
+
+    -- The tooltip, hidden to begin with: whose it is, which spell it shows,
+    -- and the text it was given where it had no spell to show.
+    --
+    -- Show and Hide are its own and never refused in combat. The stub's
+    -- general rule is for protected frames, and a tooltip is not one: it is
+    -- raised under the cursor in the middle of a fight, which is when a healer
+    -- most wants to know what a heal costs.
+    env.GameTooltip = makeWidget("GameTooltip", env.UIParent, nil, env)
+    env.GameTooltip.shown = false
+    function env.GameTooltip:SetOwner(owner, anchor)
+        self.owner, self.anchor, self.lines, self.spellID = owner, anchor, {}, nil
+        self.points, self.defaultAnchored = {}, false
+    end
+    -- Placed by hand after an ANCHOR_NONE owner, as the game does it. Not
+    -- refused in combat, for the reason Show and Hide are not.
+    function env.GameTooltip:SetPoint(...) table.insert(self.points, { ... }) end
+    -- The game's own call for where its action buttons' tooltips go: the
+    -- bottom right of the screen, or wherever the player or an addon has
+    -- moved the default to. Recorded rather than imitated, so a test can tell
+    -- "asked the game" from "worked out the same corner itself".
+    function env.GameTooltip_SetDefaultAnchor(tooltip, parent)
+        tooltip:SetOwner(parent, "ANCHOR_NONE")
+        tooltip:SetPoint("BOTTOMRIGHT", env.UIParent, "BOTTOMRIGHT", -13, 70)
+        tooltip.defaultAnchored = true
+    end
+    function env.GameTooltip:IsOwned(frame) return self.owner == frame end
+    function env.GameTooltip:SetSpellByID(spellID) self.spellID = spellID end
+    function env.GameTooltip:SetText(text) self.lines = { text } end
+    function env.GameTooltip:Show() self.shown = true end
+    function env.GameTooltip:Hide() self.shown = false end
 
     -- Blizzard's own unit frames, which the attached layout hangs rows off.
     -- A test staging a UI without them -- raid-style party frames are on, or
@@ -778,6 +812,13 @@ function stub.newEnv()
     --   env.__spellRanges["Rejuvenation:party1"] = false
     env.__spellRanges = {}
 
+    -- Which spells the player cannot pay for right now, keyed by whatever the
+    -- client is asked about -- a name, or a spell ID as text, since a button
+    -- casting a lower rank asks by ID. A spell absent here is affordable.
+    --   env.__noMana["Rejuvenation"] = true
+    --   env.__noMana["5232"] = true
+    env.__noMana = {}
+
     -- Which spells are cast on a friendly target. Only the exceptions are
     -- listed; anything absent reads as helpful, the way most of a healer's
     -- spellbook is.
@@ -934,6 +975,15 @@ function stub.newEnv()
         -- A boolean, where the old global returned 1, 0 or nil.
         IsSpellInRange = function(name, unit)
             return env.__spellRanges[tostring(name) .. ":" .. tostring(unit)]
+        end,
+        -- Two booleans: whether the spell can be cast right now, and whether
+        -- the reason it cannot is power. A spell can be unusable for other
+        -- reasons, so the second is the only one that means "no mana".
+        IsSpellUsable = function(identifier)
+            if env.__noMana[tostring(identifier)] then
+                return false, true
+            end
+            return true, false
         end,
         -- The real call answers for every spell it knows, so this defaults
         -- to true and a test marks the exceptions. Passives, attacks and

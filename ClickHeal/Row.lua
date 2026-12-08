@@ -161,6 +161,11 @@ local DIM = 0.35
 -- How far an icon darkens when its own spell cannot reach this row's unit.
 local RANGE_DIM = 0.4
 
+-- How far an icon darkens, on top of going grey, when the player cannot pay
+-- for its spell. The same depth as range: both say "not now", and the grey is
+-- what tells this one apart from it.
+local NO_MANA_DIM = 0.4
+
 -- How far a timer greys when the buff under it is somebody else's cast. Far
 -- enough to read as the quieter of two numbers side by side, not so far that
 -- it stops being legible against a spell icon.
@@ -239,6 +244,116 @@ local function assignSpellToSlot(slot, name)
 
     if message then
         ns.Print(message)
+    end
+end
+
+--- Take what is on the cursor, if it is a spell, into `slot` -- shared by a
+-- drop on a button and a drop or click on the cover over one that cannot be
+-- cast, so what they do with the cursor stays the same. Returns whether it
+-- was a spell: anything else is left exactly where it was.
+local function receiveCursorSpell(slot)
+    local name = ns.Spells.CursorSpell()
+    if not name then
+        return false
+    end
+
+    assignSpellToSlot(slot, name)
+    return true
+end
+
+--- The game's own tooltip for the spell a button casts: rank, mana cost,
+-- range, cast time and what it does, as the spellbook shows it.
+--
+-- For the rank the button casts, not the top one. A row for a low-level party
+-- member casts a lower rank by its ID, and its cost is what the player is
+-- about to pay -- and what decides whether the button is dimmed.
+--
+-- Hung off the button, never off the cover that sometimes sits over it: both
+-- fill the same space, and one owner means the cursor crossing from one to the
+-- other is not a different tooltip.
+--
+-- Nothing here is secure, so it comes up in combat as well. Guarded all the
+-- way through: a tooltip is a nicety, and a raise out of a mouseover script
+-- is an error on the screen of someone mid-fight.
+--
+-- Placed where the game places its own buttons' tooltips -- the corner of the
+-- screen -- and not beside the icon. Beside it, the tooltip lay over the rest
+-- of the row, and with it the next buttons a healer was about to click.
+
+-- Where that corner is, for a client with no default anchor to ask: the
+-- game's own margins, which its container frames are laid out against.
+local FALLBACK_OFFSET_X = 13
+local FALLBACK_OFFSET_Y = 70
+
+--- Hang the tooltip off `button` and put it in the default place.
+--
+-- Asked of the game rather than worked out, so it follows whatever the player
+-- or another addon has done to where tooltips go. Its call is guarded, since a
+-- tooltip is a nicety; failing that the corner is worked out here.
+local function anchorSpellTooltip(button)
+    if GameTooltip_SetDefaultAnchor
+        and pcall(GameTooltip_SetDefaultAnchor, GameTooltip, button) then
+        return
+    end
+
+    GameTooltip:SetOwner(button, "ANCHOR_NONE")
+    GameTooltip:SetPoint(
+        "BOTTOMRIGHT", UIParent, "BOTTOMRIGHT",
+        -((CONTAINER_OFFSET_X or 0) + FALLBACK_OFFSET_X),
+        CONTAINER_OFFSET_Y or FALLBACK_OFFSET_Y
+    )
+end
+
+--- Whether the player has switched the spell tooltips off. Only an explicit
+-- false counts, as with Row.Suppressed: nothing stored is a setting never
+-- asked, not one answered no.
+local function tooltipsOff()
+    return (ns.db and ns.db.bar and ns.db.bar.showTooltips) == false
+end
+
+local function showSpellTooltip(button)
+    local spell = button.spellName
+    if not (GameTooltip and spell) or tooltipsOff() then
+        return
+    end
+
+    ns.Guarded(function()
+        anchorSpellTooltip(button)
+
+        -- By ID where the button has one: the ID it casts if it casts a lower
+        -- rank, else the highest rank known, which is what a cast by name
+        -- casts. The text is what a client with no ID, or one that will not
+        -- show a spell by it, still gets.
+        local cast = button:GetAttribute("spell")
+        local id = type(cast) == "number" and cast or ns.Spells.SpellID(spell)
+        local shown = id and GameTooltip.SetSpellByID
+            and pcall(GameTooltip.SetSpellByID, GameTooltip, id)
+        if not shown then
+            GameTooltip:SetText(spell)
+        end
+
+        GameTooltip:Show()
+    end)
+end
+
+--- Take the tooltip down, if it is still this button's and the cursor has
+-- really left.
+--
+-- Not while the cursor is still over the button: the cover over it fills the
+-- same space, and moving from one to the other leaves one frame and enters
+-- the other without leaving the spot. Not when the tooltip has become
+-- somebody else's either, which is theirs to hide.
+local function hideSpellTooltip(button)
+    if not GameTooltip then
+        return
+    end
+
+    local keep = ns.Guarded(function()
+        return GameTooltip:IsOwned(button) == false or button:IsMouseOver()
+    end, false)
+
+    if not keep then
+        GameTooltip:Hide()
     end
 end
 
@@ -429,16 +544,58 @@ function Row.Create(unit, parent)
         -- swallowing that click. OnReceiveDrag alone, which fires whenever
         -- something lands here regardless of who can start a drag, is all a
         -- real drag needs.
+        --
+        -- Anything that is not a spell -- an item, a macro, whatever else can
+        -- ride a cursor -- is left exactly where it was.
         button:SetScript("OnReceiveDrag", function(self)
-            local name = ns.Spells.CursorSpell()
-            if not name then
-                -- Not a spell: an item, a macro, whatever else can ride a
-                -- cursor. Leave it exactly where it was.
-                return
-            end
-
-            assignSpellToSlot(self.slot, name)
+            receiveCursorSpell(self.slot)
         end)
+
+        button:SetScript("OnEnter", showSpellTooltip)
+        button:SetScript("OnLeave", hideSpellTooltip)
+
+        -- A frame of ours laid over the button while the player cannot pay
+        -- for its spell, so a click lands on it and goes nowhere.
+        --
+        -- The button is secure: in combat it cannot be hidden, disabled or
+        -- re-pointed, and combat is exactly when the mana runs out. This
+        -- frame is not secure, so it can be raised and lowered at any time.
+        -- Being topmost and taking the mouse is the whole of how it stops
+        -- the click; the button underneath never hears of it.
+        --
+        -- Taking the mouse also takes the gold hover frame, which is right:
+        -- a button that lights up under the cursor says it will do something.
+        --
+        -- What it must not take is a spell being placed. Dropping one on a
+        -- button, or clicking one up and then the button, is how a slot is
+        -- reassigned, and a button out of mana is no less a slot. There is
+        -- no cast to hold back here, as there is on the button, so a click
+        -- places it as readily as a drop.
+        local blocker = CreateFrame("Frame", nil, button)
+        blocker:SetAllPoints(button)
+        -- Above the sweep and anything else drawn on the button. Guarded
+        -- because this runs at login, where a raise would cost every row:
+        -- a client that will not give the level leaves the one it chose.
+        ns.Guarded(function()
+            blocker:SetFrameLevel(button:GetFrameLevel() + 5)
+        end)
+        blocker:EnableMouse(true)
+        blocker:SetScript("OnReceiveDrag", function()
+            receiveCursorSpell(button.slot)
+        end)
+        blocker:SetScript("OnMouseUp", function()
+            receiveCursorSpell(button.slot)
+        end)
+        -- The cover takes the mouse, so the button never hears the cursor
+        -- arrive: the tooltip is the cover's to raise, for the button's spell.
+        blocker:SetScript("OnEnter", function()
+            showSpellTooltip(button)
+        end)
+        blocker:SetScript("OnLeave", function()
+            hideSpellTooltip(button)
+        end)
+        blocker:Hide()
+        button.blocker = blocker
 
         -- Most players assign a spell by clicking it in the spellbook, then
         -- clicking the button -- an ordinary click, which the secure handler
@@ -649,6 +806,11 @@ function Row.ApplySpells(row, ranks)
     -- write here is: ApplySpells only ever runs out of combat, and resizing
     -- a frame the client is watching is refused in it.
     row:SetWidth(widthFor(shown))
+
+    -- A button that just took a new spell, or lost its spell, must not wear
+    -- the old one's cover until the next refresh comes round: a cover left on
+    -- a button that can now be cast would swallow a click it should not.
+    Row.RefreshMana(row)
 end
 
 
@@ -799,6 +961,42 @@ function Row.RefreshRange(row)
     end
 end
 
+--- Grey out, and cover, every button whose spell the player cannot pay for.
+--
+-- Per button, and by what the button casts: the spell's own cost, at the
+-- rank this row's person can take. Reads the attribute rather than the name
+-- for that reason -- see Spells.LacksMana.
+--
+-- Must run after RefreshRange, which paints every icon's colour afresh and
+-- would otherwise undo the darkening below. Nothing here is secure, so like
+-- RefreshRange it is safe mid-fight, which is when mana runs out.
+--
+-- Anything the client declines to answer leaves the button as it is, lit and
+-- clickable: see Spells.LacksMana.
+function Row.RefreshMana(row)
+    for index = 1, ns.Slots.MAX do
+        local button = row.buttons[index]
+        local short = false
+
+        if button.spellName then
+            -- Compared against true rather than tested, because nil here
+            -- means "cannot tell" and must not dim.
+            short = ns.Spells.LacksMana(button:GetAttribute("spell")) == true
+        end
+
+        button.icon:SetDesaturated(short)
+        if short then
+            button.icon:SetVertexColor(NO_MANA_DIM, NO_MANA_DIM, NO_MANA_DIM)
+        end
+
+        -- Only on a change, so a button left alone is left alone five times
+        -- a second rather than shown again.
+        if button.blocker:IsShown() ~= short then
+            button.blocker:SetShown(short)
+        end
+    end
+end
+
 --- How long is left, written the way the game's own buff frames write it.
 --
 -- One unit, never two: under a small icon "38 m" is readable and "38 m 12 s" is
@@ -945,6 +1143,7 @@ function Row.Refresh(row)
     row:SetAlpha((raisable or Row.Reachable(unit)) and 1 or DIM)
 
     Row.RefreshRange(row)
+    Row.RefreshMana(row)
     Row.RefreshAuras(row)
 end
 
@@ -954,6 +1153,10 @@ end
 ns.AddDefaults({
     bar = {
         iconSize = Row.DEFAULT_BUTTON_SIZE,
+        -- On: a heal's cost and rank are what a healer reaches for when a
+        -- button is dimmed, and a switch only has to exist for the player who
+        -- finds a tooltip in the way.
+        showTooltips = true,
     },
 })
 
@@ -972,4 +1175,14 @@ ns.RegisterSetting({
         -- ApplySpells.
         if ns.Group then ns.Group.ApplyAll() end
     end,
+})
+
+-- No onChange: the tooltip reads this each time the cursor arrives, so the
+-- next hover already follows it, and nothing is built or applied differently.
+ns.RegisterSetting({
+    store = "bar",
+    key = "showTooltips",
+    type = "checkbox",
+    name = "Show spell tooltips",
+    tooltip = "Hovering a spell button shows the game's own tooltip for it: the rank it casts, its mana cost, range and cast time. Dimmed buttons show it too.",
 })

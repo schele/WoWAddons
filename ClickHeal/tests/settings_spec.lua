@@ -30,6 +30,16 @@ describe("the declared settings", function()
         assertTrue(controlFor(ns, "bar", "iconSize") ~= nil, "how big the icons are")
     end)
 
+    it("offers the spell tooltips as a switch, on by default, in the left column", function()
+        local ns = loggedIn()
+        local control = controlFor(ns, "bar", "showTooltips")
+
+        assertTrue(control ~= nil, "whether hovering a button shows its spell")
+        assertEqual("checkbox", control.setting.type)
+        assertEqual(true, ns.db.bar.showTooltips, "on until someone turns it off")
+        assertEqual(nil, control.setting.column, "the left column, with the other icon settings")
+    end)
+
     it("lets the attach offsets go negative, so the icons can sit left of the frame", function()
         -- A slider that bottoms out at zero would only ever put the icons on
         -- one side of the unit frame.

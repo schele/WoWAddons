@@ -315,6 +315,51 @@ function Spells.InRange(spellName, unit)
     end, nil)
 end
 
+--- Whether the player is short of the mana -- or whatever the spell costs --
+-- to cast `spell` right now: true, false, or nil when this client will not say.
+--
+-- `spell` is whatever the button casts, a name or a spell ID. The two are not
+-- interchangeable: a name is the top rank, and a row for a low-level party
+-- member casts a lower, cheaper one by its ID. Asked about the name, that
+-- button would be called unaffordable while the rank it casts is not.
+--
+-- Only the answer about power counts. A spell is unusable for other reasons
+-- too -- a stance, a reagent, a state -- and none of them is cured by waiting
+-- for mana, so none of them is a reason to take the button away.
+--
+-- nil is "cannot tell" and is deliberately distinct from false, as with
+-- Spells.InRange, and for the same reason: this client keeps some booleans
+-- secret in combat, and the answer is one that may go that way. The call and
+-- the branch on its result sit inside ns.Guarded, and nil leaves the icon
+-- alone. Telling a healer they cannot afford a heal they can costs a cast.
+function Spells.LacksMana(spell)
+    local askable = (type(spell) == "string" and spell ~= "") or type(spell) == "number"
+    if not askable then
+        return nil
+    end
+
+    return ns.Guarded(function()
+        if C_Spell and C_Spell.IsSpellUsable then
+            local usable, insufficientPower = C_Spell.IsSpellUsable(spell)
+            if usable == nil then
+                return nil
+            end
+            return insufficientPower == true or insufficientPower == 1
+        end
+
+        if IsUsableSpell then
+            -- The same two answers from the old global, as booleans or as 1.
+            local usable, noMana = IsUsableSpell(spell)
+            if usable == nil then
+                return nil
+            end
+            return noMana == true or noMana == 1
+        end
+
+        return nil
+    end, nil)
+end
+
 -- Where the player's own spells live in the spellbook. Modern clients name
 -- the bank through Enum; older ones used the string "spell". Asked rather
 -- than assumed, like every other client difference in this file.

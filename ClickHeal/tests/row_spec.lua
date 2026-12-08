@@ -1131,6 +1131,450 @@ describe("dimming an icon its spell cannot reach", function()
     end)
 end)
 
+describe("a spell button the player cannot pay for", function()
+    local function armed(env, ns, spells, unit)
+        ns.db.bar.slots = #spells
+        for index, spell in ipairs(spells) do
+            ns.Slots.Set(index, spell)
+        end
+        local row = ns.Row.Create(unit or "party1", env.UIParent)
+        ns.Row.ApplySpells(row)
+        return row
+    end
+
+    it("greys and darkens the icon, and covers the button so a click lands nowhere", function()
+        local ns, env = loggedIn()
+        local row = armed(env, ns, { "Rejuvenation" })
+        env.__noMana["Rejuvenation"] = true
+
+        ns.Row.Refresh(row)
+
+        local button = row.buttons[1]
+        assertTrue(button.icon.desaturated, "the icon is grey")
+        assertTrue(button.icon.vertexColor[1] < 1, "and dark")
+        assertTrue(button.blocker:IsShown(), "the cover is up")
+        assertTrue(button.blocker.mouseEnabled, "and it takes the mouse")
+    end)
+
+    it("leaves the icon lit and uncovered when the player can pay", function()
+        local ns, env = loggedIn()
+        local row = armed(env, ns, { "Rejuvenation" })
+
+        ns.Row.Refresh(row)
+
+        local button = row.buttons[1]
+        assertFalse(button.icon.desaturated)
+        assertEqual(1, button.icon.vertexColor[1])
+        assertFalse(button.blocker:IsShown())
+    end)
+
+    it("lights the icon again the moment the mana is back", function()
+        local ns, env = loggedIn()
+        local row = armed(env, ns, { "Rejuvenation" })
+        env.__noMana["Rejuvenation"] = true
+        ns.Row.Refresh(row)
+
+        env.__noMana["Rejuvenation"] = nil
+        ns.Row.Refresh(row)
+
+        local button = row.buttons[1]
+        assertFalse(button.icon.desaturated)
+        assertEqual(1, button.icon.vertexColor[1])
+        assertFalse(button.blocker:IsShown())
+    end)
+
+    it("judges each spell separately, as every spell has its own cost", function()
+        local ns, env = loggedIn()
+        local row = armed(env, ns, { "Rejuvenation", "Healing Touch" })
+        env.__noMana["Healing Touch"] = true
+
+        ns.Row.Refresh(row)
+
+        assertFalse(row.buttons[1].blocker:IsShown())
+        assertTrue(row.buttons[2].blocker:IsShown())
+    end)
+
+    it("covers the button in combat, which is when the mana runs out", function()
+        -- The button itself is secure and cannot be touched in combat; the
+        -- cover is a frame of ours, which can.
+        local ns, env = loggedIn()
+        local row = armed(env, ns, { "Rejuvenation" })
+        env.__setCombat(true)
+        env.__noMana["Rejuvenation"] = true
+
+        local ok, err = pcall(ns.Row.Refresh, row)
+
+        assertTrue(ok, "refreshing must not raise in combat: " .. tostring(err))
+        assertTrue(row.buttons[1].blocker:IsShown())
+
+        env.__noMana["Rejuvenation"] = nil
+        ok, err = pcall(ns.Row.Refresh, row)
+
+        assertTrue(ok, "nor when the mana comes back: " .. tostring(err))
+        assertFalse(row.buttons[1].blocker:IsShown())
+    end)
+
+    it("leaves the icon alone when the client will not say", function()
+        local ns, env = loggedIn()
+        local row = armed(env, ns, { "Rejuvenation" })
+        env.C_Spell.IsSpellUsable = function() error("secret boolean value") end
+
+        local ok, err = pcall(ns.Row.Refresh, row)
+
+        assertTrue(ok, "must not raise: " .. tostring(err))
+        assertFalse(row.buttons[1].icon.desaturated)
+        assertFalse(row.buttons[1].blocker:IsShown())
+    end)
+
+    it("does not cover a button for any other reason its spell is unusable", function()
+        local ns, env = loggedIn()
+        local row = armed(env, ns, { "Rejuvenation" })
+        env.C_Spell.IsSpellUsable = function() return false, false end
+
+        ns.Row.Refresh(row)
+
+        assertFalse(row.buttons[1].icon.desaturated)
+        assertFalse(row.buttons[1].blocker:IsShown())
+    end)
+
+    it("asks about the rank the button casts, which costs less for a low-level party member", function()
+        local ns, env = loggedIn()
+        env.__learnRank(1, "Mark of the Wild", 1126, 1)
+        env.__learnRank(2, "Mark of the Wild", 5232, 10)
+        env.__learnRank(3, "Mark of the Wild", 6756, 20)
+        env.units.party1.level = 5
+        env.units.party2.level = 60
+        -- Only the top rank is out of reach of the player's mana. party1's
+        -- row casts rank two, by ID; party2's casts by name, which is rank
+        -- three.
+        env.__noMana["Mark of the Wild"] = true
+        local lowRow = armed(env, ns, { "Mark of the Wild" }, "party1")
+        local highRow = armed(env, ns, { "Mark of the Wild" }, "party2")
+
+        ns.Row.Refresh(lowRow)
+        ns.Row.Refresh(highRow)
+
+        assertFalse(lowRow.buttons[1].blocker:IsShown(), "rank two is affordable")
+        assertTrue(highRow.buttons[1].blocker:IsShown(), "the top rank is not")
+    end)
+
+    it("shows a button short of mana as grey and range as dark alone", function()
+        local ns, env = loggedIn()
+        local row = armed(env, ns, { "Rejuvenation", "Healing Touch", "Regrowth" })
+        env.__spellRanges["Rejuvenation:party1"] = false
+        env.__noMana["Healing Touch"] = true
+        env.__spellRanges["Regrowth:party1"] = false
+        env.__noMana["Regrowth"] = true
+
+        ns.Row.Refresh(row)
+
+        assertFalse(row.buttons[1].icon.desaturated, "out of range keeps its colour")
+        assertTrue(row.buttons[1].icon.vertexColor[1] < 1)
+        assertTrue(row.buttons[2].icon.desaturated, "no mana loses it")
+        assertTrue(row.buttons[3].icon.desaturated, "both: grey")
+        assertTrue(row.buttons[3].icon.vertexColor[1] < 1, "and dark")
+    end)
+
+    it("takes the cover down from a button whose slot empties", function()
+        local ns, env = loggedIn()
+        local row = armed(env, ns, { "Rejuvenation" })
+        env.__noMana["Rejuvenation"] = true
+        ns.Row.Refresh(row)
+
+        ns.Slots.Set(1, "")
+        ns.Row.ApplySpells(row)
+        ns.Row.Refresh(row)
+
+        assertFalse(row.buttons[1].blocker:IsShown())
+    end)
+
+    describe("under the cover", function()
+        it("still takes a spell dropped on it, as the button does", function()
+            local ns, env = loggedInWithGroup()
+            local row = helpers.rowFor(ns, "party1")
+            env.__noMana["Healing Touch"] = true
+            ns.Row.Refresh(row)
+            env.__cursor = { "spell", 5, "spell" }
+
+            local blocker = row.buttons[2].blocker
+            blocker.scripts.OnReceiveDrag(blocker)
+
+            assertEqual("Regrowth", ns.Slots.Spell(2))
+            assertNil(env.__cursor)
+        end)
+
+        it("still takes a spell clicked onto it, with no cast to hold back", function()
+            local ns, env = loggedInWithGroup()
+            local row = helpers.rowFor(ns, "party1")
+            env.__noMana["Healing Touch"] = true
+            ns.Row.Refresh(row)
+            env.__cursor = { "spell", 5, "spell" }
+
+            local blocker = row.buttons[2].blocker
+            blocker.scripts.OnMouseUp(blocker, "LeftButton")
+
+            assertEqual("Regrowth", ns.Slots.Spell(2))
+            assertNil(env.__cursor)
+        end)
+
+        it("does nothing for an ordinary click, and leaves a carried item where it is", function()
+            local ns, env = loggedInWithGroup()
+            local row = helpers.rowFor(ns, "party1")
+            env.__noMana["Healing Touch"] = true
+            ns.Row.Refresh(row)
+            env.__cursor = { "item", 6948 }
+
+            local blocker = row.buttons[2].blocker
+            blocker.scripts.OnMouseUp(blocker, "LeftButton")
+            blocker.scripts.OnReceiveDrag(blocker)
+
+            assertEqual("Healing Touch", ns.Slots.Spell(2))
+            assertTrue(env.__cursor ~= nil, "the item is still on the cursor")
+        end)
+    end)
+end)
+
+describe("the tooltip on a spell button", function()
+    local function armed(env, ns, spells, unit)
+        ns.db.bar.slots = #spells
+        for index, spell in ipairs(spells) do
+            ns.Slots.Set(index, spell)
+        end
+        local row = ns.Row.Create(unit or "party1", env.UIParent)
+        ns.Row.ApplySpells(row)
+        return row
+    end
+
+    local function hover(env, frame)
+        env.__mouseOver = frame
+        frame.scripts.OnEnter(frame)
+    end
+
+    local function leave(env, frame)
+        env.__mouseOver = nil
+        frame.scripts.OnLeave(frame)
+    end
+
+    it("shows the game's own tooltip for the spell the button casts", function()
+        local ns, env = loggedIn()
+        env.__spellIDsByName["Rejuvenation"] = 774
+        local row = armed(env, ns, { "Rejuvenation" })
+        local button = row.buttons[1]
+
+        hover(env, button)
+
+        assertTrue(env.GameTooltip.shown, "the tooltip is up")
+        assertEqual(button, env.GameTooltip.owner, "hung off the button")
+        assertEqual(774, env.GameTooltip.spellID)
+    end)
+
+    it("goes where the game puts its own buttons' tooltips, not over the icons beside it", function()
+        -- Beside the icon it covered the rest of the row, and with it the
+        -- buttons a healer was about to click next.
+        local ns, env = loggedIn()
+        local row = armed(env, ns, { "Rejuvenation" })
+        local button = row.buttons[1]
+
+        hover(env, button)
+
+        assertTrue(env.GameTooltip.defaultAnchored, "asked the game for its own spot")
+        assertEqual("ANCHOR_NONE", env.GameTooltip.anchor)
+        assertEqual(button, env.GameTooltip.owner, "still the button's")
+    end)
+
+    it("goes to the bottom right of the screen itself when the client has no default anchor", function()
+        local ns, env = loggedIn()
+        env.GameTooltip_SetDefaultAnchor = nil
+        local row = armed(env, ns, { "Rejuvenation" })
+
+        hover(env, row.buttons[1])
+
+        assertTrue(env.GameTooltip.shown)
+        assertEqual("ANCHOR_NONE", env.GameTooltip.anchor)
+        assertEqual("BOTTOMRIGHT", env.GameTooltip.points[1][1])
+        assertEqual(env.UIParent, env.GameTooltip.points[1][2])
+        assertEqual("BOTTOMRIGHT", env.GameTooltip.points[1][3])
+    end)
+
+    it("still shows, in the corner, when the game's own anchor call is refused", function()
+        local ns, env = loggedIn()
+        env.GameTooltip_SetDefaultAnchor = function() error("blocked") end
+        local row = armed(env, ns, { "Rejuvenation" })
+
+        local ok, err = pcall(hover, env, row.buttons[1])
+
+        assertTrue(ok, "must not raise: " .. tostring(err))
+        assertTrue(env.GameTooltip.shown)
+        assertEqual("BOTTOMRIGHT", env.GameTooltip.points[1][1])
+    end)
+
+    it("shows the rank the button casts, which is a lower one for a low-level party member", function()
+        local ns, env = loggedIn()
+        env.__learnRank(1, "Mark of the Wild", 1126, 1)
+        env.__learnRank(2, "Mark of the Wild", 5232, 10)
+        env.__learnRank(3, "Mark of the Wild", 6756, 20)
+        env.units.party1.level = 5
+        local row = armed(env, ns, { "Mark of the Wild" })
+
+        hover(env, row.buttons[1])
+
+        assertEqual(5232, env.GameTooltip.spellID, "rank two, not the top rank")
+    end)
+
+    it("names the spell when the client has no ID or no spell tooltip to give", function()
+        local ns, env = loggedIn()
+        local row = armed(env, ns, { "Rejuvenation" })
+
+        hover(env, row.buttons[1])
+
+        assertTrue(env.GameTooltip.shown)
+        assertNil(env.GameTooltip.spellID)
+        assertEqual("Rejuvenation", env.GameTooltip.lines[1])
+    end)
+
+    it("names the spell instead when the client refuses the spell tooltip", function()
+        local ns, env = loggedIn()
+        env.__spellIDsByName["Rejuvenation"] = 774
+        env.GameTooltip.SetSpellByID = function() error("secret value") end
+        local row = armed(env, ns, { "Rejuvenation" })
+
+        local ok, err = pcall(hover, env, row.buttons[1])
+
+        assertTrue(ok, "must not raise: " .. tostring(err))
+        assertTrue(env.GameTooltip.shown)
+        assertEqual("Rejuvenation", env.GameTooltip.lines[1])
+    end)
+
+    it("is just as available while the button is covered for want of mana", function()
+        -- The cover takes the mouse, so the tooltip is the cover's to give:
+        -- a dimmed button is when a healer most wants to see what it costs.
+        local ns, env = loggedIn()
+        env.__spellIDsByName["Rejuvenation"] = 774
+        local row = armed(env, ns, { "Rejuvenation" })
+        env.__noMana["Rejuvenation"] = true
+        ns.Row.Refresh(row)
+        local button = row.buttons[1]
+
+        hover(env, button.blocker)
+
+        assertTrue(env.GameTooltip.shown)
+        assertEqual(774, env.GameTooltip.spellID)
+        assertEqual(button, env.GameTooltip.owner, "the same owner as the button's own")
+    end)
+
+    it("goes away when the cursor does", function()
+        local ns, env = loggedIn()
+        local row = armed(env, ns, { "Rejuvenation" })
+        hover(env, row.buttons[1])
+
+        leave(env, row.buttons[1])
+
+        assertFalse(env.GameTooltip.shown)
+    end)
+
+    it("stays up while the cursor crosses between the button and its cover", function()
+        -- Both fill the same space, so going from one to the other is a
+        -- leave and an enter for one spot on screen.
+        local ns, env = loggedIn()
+        local row = armed(env, ns, { "Rejuvenation" })
+        local button = row.buttons[1]
+        hover(env, button)
+
+        env.__mouseOver = button
+        button.scripts.OnLeave(button)
+
+        assertTrue(env.GameTooltip.shown)
+    end)
+
+    it("leaves alone a tooltip that has become somebody else's", function()
+        local ns, env = loggedIn()
+        local row = armed(env, ns, { "Rejuvenation" })
+        hover(env, row.buttons[1])
+        local other = env.UIParent
+        env.GameTooltip:SetOwner(other, "ANCHOR_RIGHT")
+        env.GameTooltip:Show()
+
+        leave(env, row.buttons[1])
+
+        assertTrue(env.GameTooltip.shown)
+        assertEqual(other, env.GameTooltip.owner)
+    end)
+
+    it("comes up in combat, where a heal's cost matters most", function()
+        local ns, env = loggedIn()
+        env.__spellIDsByName["Rejuvenation"] = 774
+        local row = armed(env, ns, { "Rejuvenation" })
+        env.__setCombat(true)
+
+        local ok, err = pcall(hover, env, row.buttons[1])
+
+        assertTrue(ok, "must not raise in combat: " .. tostring(err))
+        assertTrue(env.GameTooltip.shown)
+        leave(env, row.buttons[1])
+        assertFalse(env.GameTooltip.shown)
+    end)
+
+    it("is on until the player turns it off", function()
+        local ns, env = loggedIn()
+        assertEqual(true, ns.db.bar.showTooltips)
+    end)
+
+    it("stays down when the player has turned tooltips off, on the button and on its cover", function()
+        local ns, env = loggedIn()
+        local row = armed(env, ns, { "Rejuvenation" })
+        env.__noMana["Rejuvenation"] = true
+        ns.Row.Refresh(row)
+        ns.db.bar.showTooltips = false
+
+        hover(env, row.buttons[1])
+        assertFalse(env.GameTooltip.shown, "the button's")
+
+        hover(env, row.buttons[1].blocker)
+        assertFalse(env.GameTooltip.shown, "the cover's")
+    end)
+
+    it("follows the switch at once, with no rebuild or reload", function()
+        local ns, env = loggedIn()
+        local row = armed(env, ns, { "Rejuvenation" })
+
+        ns.db.bar.showTooltips = false
+        hover(env, row.buttons[1])
+        assertFalse(env.GameTooltip.shown)
+
+        for _, setting in ipairs(ns.settings) do
+            if setting.store == "bar" and setting.key == "showTooltips" then
+                ns.SetSettingValue(setting, true)
+            end
+        end
+        hover(env, row.buttons[1])
+
+        assertTrue(env.GameTooltip.shown)
+    end)
+
+    it("still comes up for a saved setting from before there was one", function()
+        -- Nothing stored reads as nil, which is "never asked", not "off".
+        local ns, env = loggedIn()
+        local row = armed(env, ns, { "Rejuvenation" })
+        ns.db.bar.showTooltips = nil
+
+        hover(env, row.buttons[1])
+
+        assertTrue(env.GameTooltip.shown)
+    end)
+
+    it("does not raise on a client with no tooltip at all", function()
+        local ns, env = loggedIn()
+        local row = armed(env, ns, { "Rejuvenation" })
+        env.GameTooltip = nil
+
+        local ok, err = pcall(hover, env, row.buttons[1])
+        assertTrue(ok, "entering: " .. tostring(err))
+
+        ok, err = pcall(leave, env, row.buttons[1])
+        assertTrue(ok, "leaving: " .. tostring(err))
+    end)
+end)
+
 describe("hanging a row off Blizzard's unit frame", function()
     local function applied(ns, env, attached, spells)
         ns.db.bar.attached = attached
