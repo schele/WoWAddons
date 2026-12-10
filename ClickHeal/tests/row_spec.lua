@@ -1002,12 +1002,15 @@ describe("the cooldown sweep on a button", function()
         -- reported. `start and duration` waved both secret numbers straight
         -- through, because a secret number is truthy; `duration > 0` was what
         -- raised, and it took out every later button on every later row.
+        -- On a client with no duration object to fall back on.
         local ns, env = loggedIn()
+        env.C_Spell.GetSpellCooldownDuration = nil
         local row = armed(env, ns, 1, "Rejuvenation")
         env.__spellCooldowns["Rejuvenation"] = {
             startTime = env.__secret(),
             duration = env.__secret(),
             isEnabled = true,
+            isActive = true,
         }
 
         local ok, err = pcall(ns.Row.RefreshCooldowns, row)
@@ -1017,6 +1020,80 @@ describe("the cooldown sweep on a button", function()
         local _, duration = row.buttons[1].cooldown:GetCooldownTimes()
         assertEqual(0, duration, "and nothing may be drawn from a number it "
             .. "was never allowed to read")
+    end)
+
+    -- In combat Forever keeps every cooldown's numbers secret from addons,
+    -- so a button drawn only from them read as ready all fight: Innervate,
+    -- reported 2026-12-10. Whether one is running is never secret, and the
+    -- game hands the length over inside an object the widget reads itself.
+    it("draws a withheld cooldown from the game's own duration object", function()
+        local ns, env = loggedIn()
+        env.__spells["Innervate"] = true
+        local row = armed(env, ns, 1, "Innervate")
+        local running = {}
+        env.__cooldownDurations["Innervate"] = running
+        env.__spellCooldowns["Innervate"] = {
+            startTime = env.__secret(),
+            duration = env.__secret(),
+            isEnabled = true,
+            isActive = true,
+        }
+
+        ns.Row.RefreshCooldowns(row)
+
+        assertTrue(row.buttons[1].cooldown.cooldownDurationObject == running,
+            "the sweep comes from the game's object, not the numbers")
+    end)
+
+    it("clears a withheld cooldown the game says is not running", function()
+        local ns, env = loggedIn()
+        env.__spells["Innervate"] = true
+        local row = armed(env, ns, 1, "Innervate")
+        env.__cooldownDurations["Innervate"] = {}
+        env.__spellCooldowns["Innervate"] = {
+            startTime = env.__secret(),
+            duration = env.__secret(),
+            isEnabled = true,
+            isActive = true,
+        }
+        ns.Row.RefreshCooldowns(row)
+
+        env.__spellCooldowns["Innervate"].isActive = false
+        ns.Row.RefreshCooldowns(row)
+
+        local cooldown = row.buttons[1].cooldown
+        assertNil(cooldown.cooldownDurationObject)
+        local _, duration = cooldown:GetCooldownTimes()
+        assertEqual(0, duration)
+    end)
+
+    it("holds a waiting spell full in combat, when its length is withheld", function()
+        -- A Rebirth cast mid-fight, waiting for the dead to accept. The game
+        -- says what a secret number is (`type` gives "number"); comparing it
+        -- is what raises, and that took the held sweep with it.
+        local ns, env = loggedIn()
+        env.type = function(value)
+            if tostring(value) == "<secret number>" then
+                return "number"
+            end
+            return type(value)
+        end
+        local row = armed(env, ns, 1, "Rejuvenation")
+        env.__spellIDsByName["Rejuvenation"] = 774
+        env.__baseCooldowns[774] = 1800000
+        env.__spellCooldowns["Rejuvenation"] = {
+            startTime = env.__secret(),
+            duration = env.__secret(),
+            isEnabled = false,
+            isActive = false,
+        }
+
+        ns.Row.RefreshCooldowns(row)
+
+        local cooldown = row.buttons[1].cooldown
+        local _, duration = cooldown:GetCooldownTimes()
+        assertEqual(1800, duration, "the spell's own cooldown, held full")
+        assertTrue(cooldown.paused)
     end)
 
     it("keeps refreshing the rest of the row past a withheld cooldown", function()

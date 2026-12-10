@@ -234,8 +234,14 @@ function Spells.Cooldown(spellName)
         -- Used, and waiting for its cooldown to start: Rebirth until the dead
         -- accept it, Prowl until it ends. The game may give no length while
         -- it waits, and then the spell's own is the one about to run.
+        -- Whether the length is readable is asked on a guard of its own: in
+        -- combat this client keeps it secret, and a Rebirth cast mid-fight
+        -- lost its held sweep to the comparison raising.
         if not enabled then
-            if type(duration) ~= "number" or duration <= 0 then
+            local readable = ns.Guarded(function()
+                return type(duration) == "number" and duration > 0
+            end, false)
+            if not readable then
                 local id = Spells.SpellID(spellName)
                 local ms = id and GetSpellBaseCooldown and GetSpellBaseCooldown(id)
                 duration = type(ms) == "number" and ms / 1000 or 0
@@ -258,6 +264,34 @@ function Spells.Cooldown(spellName)
     end
 
     return reading.start, reading.duration, reading.enabled
+end
+
+--- The game's own object for a spell's running cooldown, or nil when none
+-- is running or this client has no such thing.
+--
+-- For when Spells.Cooldown cannot answer. In combat this client keeps every
+-- cooldown's start and length secret from addons, so Spells.Cooldown comes
+-- back empty for a spell that is plainly cooling down, and a button with no
+-- sweep reads as ready: Innervate, all fight. Whether one is running is
+-- never secret (isActive), and the length comes inside a duration object
+-- the cooldown widget reads for itself, so this file never touches the
+-- numbers it would raise on.
+function Spells.CooldownDuration(spellName)
+    if type(spellName) ~= "string" or spellName == "" then
+        return nil
+    end
+
+    if not (C_Spell and C_Spell.GetSpellCooldown and C_Spell.GetSpellCooldownDuration) then
+        return nil
+    end
+
+    return ns.Guarded(function()
+        local info = C_Spell.GetSpellCooldown(spellName)
+        if type(info) ~= "table" or info.isActive ~= true then
+            return nil
+        end
+        return C_Spell.GetSpellCooldownDuration(spellName)
+    end, nil)
 end
 
 --- Whether `spellName` can currently reach `unit`: true, false, or nil when

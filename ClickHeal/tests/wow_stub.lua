@@ -271,6 +271,14 @@ local function makeWidget(kind, parent, template, env)
     function widget:SetCooldown(start, duration)
         self.cooldownStart = start
         self.cooldownDuration = duration
+        self.cooldownDurationObject = nil
+    end
+    -- The other way in: the game's own duration object, read by the widget
+    -- itself, for a cooldown whose numbers the client keeps from addons. It
+    -- replaces whatever was drawn before, as SetCooldown does.
+    function widget:SetCooldownFromDurationObject(duration)
+        self.cooldownDurationObject = duration
+        self.cooldownStart, self.cooldownDuration = nil, nil
     end
     function widget:GetCooldownTimes()
         return self.cooldownStart, self.cooldownDuration
@@ -799,6 +807,11 @@ function stub.newEnv()
     -- or, for the case the client withholds,
     --   { startTime = env.__secret(), duration = env.__secret(), isEnabled = true }
     env.__spellCooldowns = {}
+    -- The game's duration object for each spell's running cooldown: what
+    -- C_Spell.GetSpellCooldownDuration gives. Any table will do as one; the
+    -- addon never looks inside it, only hands it to the cooldown widget.
+    --   env.__cooldownDurations["Innervate"] = {}
+    env.__cooldownDurations = {}
     -- Each spell's own cooldown, in milliseconds, by spell ID: what
     -- GetSpellBaseCooldown gives, whatever the spell is doing now.
     env.__baseCooldowns = {}
@@ -971,6 +984,9 @@ function stub.newEnv()
         -- difference is the whole reason Spells.Cooldown exists.
         GetSpellCooldown = function(name)
             return env.__spellCooldowns[name]
+        end,
+        GetSpellCooldownDuration = function(name)
+            return env.__cooldownDurations[name]
         end,
         -- A boolean, where the old global returned 1, 0 or nil.
         IsSpellInRange = function(name, unit)
