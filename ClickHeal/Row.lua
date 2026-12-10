@@ -900,9 +900,9 @@ end
 function Row.RefreshCooldowns(row)
     for index = 1, ns.Slots.MAX do
         local cooldown = row.buttons[index].cooldown
+        local spellName = row.buttons[index].spellName
         if cooldown then
-            local start, duration, enabled =
-                ns.Spells.Cooldown(row.buttons[index].spellName)
+            local start, duration, enabled = ns.Spells.Cooldown(spellName)
 
             -- No comparison here. Spells.Cooldown has already proven both
             -- numbers readable inside its guard, so anything that arrives is
@@ -925,10 +925,24 @@ function Row.RefreshCooldowns(row)
                 if cooldown.Resume then
                     cooldown:Resume()
                 end
+
+                -- Nothing readable, which in combat is every running
+                -- cooldown: the game's own duration object draws those, the
+                -- widget reading it itself. See Spells.CooldownDuration.
+                local running = ns.Spells.CooldownDuration(spellName)
+                local drawn = running ~= nil
+                    and cooldown.SetCooldownFromDurationObject ~= nil
+                    and ns.Guarded(function()
+                        cooldown:SetCooldownFromDurationObject(running)
+                        return true
+                    end, false)
+
                 -- A zero-length cooldown is how the widget is told to draw
                 -- nothing. Without this an expired sweep would sit there
                 -- for good, since nothing else ever clears one.
-                cooldown:SetCooldown(0, 0)
+                if not drawn then
+                    cooldown:SetCooldown(0, 0)
+                end
             end
         end
     end
