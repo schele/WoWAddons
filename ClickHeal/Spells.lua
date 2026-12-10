@@ -430,6 +430,7 @@ end
 local CLASS_SPELLS = {
     DRUID = {
         "Rejuvenation", "Regrowth", "Healing Touch", "Tranquility",
+        "Swiftmend", "Wild Growth", "Nourish", "Lifebloom",
         "Mark of the Wild", "Gift of the Wild", "Thorns",
         "Remove Curse", "Abolish Poison", "Cure Poison",
         "Rebirth", "Revive", "Innervate",

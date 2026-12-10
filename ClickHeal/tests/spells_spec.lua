@@ -431,6 +431,18 @@ describe("listing the spells a slot can be given", function()
         assertEqual("Revive", known[2])
     end)
 
+    it("offers a druid Swiftmend, Wild Growth, Nourish and Lifebloom", function()
+        local ns, env = loggedIn()
+        env.__learnSpells({ "Swiftmend", "Wild Growth", "Nourish", "Lifebloom" })
+
+        local known = ns.Spells.Pickable()
+
+        assertEqual("Lifebloom", known[1])
+        assertEqual("Nourish", known[2])
+        assertEqual("Swiftmend", known[3])
+        assertEqual("Wild Growth", known[4])
+    end)
+
     it("sorts them, since a spellbook is in no order worth showing", function()
         local ns, env = loggedIn()
         env.__learnSpells({ "Rejuvenation", "Healing Touch", "Mark of the Wild" })
