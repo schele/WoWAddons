@@ -1,20 +1,22 @@
 local addonName, ns = ...
 
--- The window: a character's saved bank, the main bank first and then each
--- bank bag under its name, twelve slots to a row, scrolling when long. A
--- search dims what does not match; the footer says when it was saved; the
--- dropdown under the title picks whose bank is shown.
+-- The window: a character's saved bank, scrolling when long. By default laid
+-- out as the game's own bank window is: every tab run on in one grid, eight
+-- to a row, with no heading between them. The other layout is a section to
+-- each container, the main bank and then each bank bag or tab under its name,
+-- twelve slots to a row. A search dims what does not match; the footer says
+-- when it was saved; the dropdown under the title picks whose bank is shown.
 
 local Window = {}
 ns.Window = Window
 
 ns.AddDefaults({
     window = { point = "CENTER", relativePoint = "CENTER", x = 0, y = 0 },
+    mirrorLayout = true, -- the game's own bank window's layout, not a section to a container
 })
 
 local SLOT = 37
 local GAP = 4
-local PER_ROW = 12
 local PADDING = 14
 local TITLE_BAR = 24 -- the game's title bar, with the name in it
 -- As much room above the dropdown's box as under it.
@@ -28,14 +30,18 @@ local LOGO_GAP = 6
 local HEADER = 24 -- a section's heading
 local SECTION_GAP = 6
 local FOOTER = 24
-local WIDTH = PADDING * 2 + PER_ROW * SLOT + (PER_ROW - 1) * GAP
 local HEIGHT = 540
-local VIEW_WIDTH = WIDTH - PADDING * 2
 local VIEW_HEIGHT = HEIGHT - TOP - FOOTER - PADDING
 local DIM = 0.25
 local EMPTY_ICON = "Interface\\PaperDoll\\UI-Backpack-EmptySlot"
 local BANK_ICON = "Interface\\Icons\\INV_Misc_Bag_10"
 local HINT = "Visit a banker to save your bank"
+
+-- What each layout is made of. The game's bank window is eight slots wide, so
+-- that layout's window is too, and its dropdown and search are narrower to
+-- stand side by side in it.
+local MIRROR = { columns = 8, dropdown = 150, search = 150 }
+local SECTIONS = { columns = 12, dropdown = 200, search = 180 }
 
 -- Quality colours for an item's edge, when the client has none of its own.
 local QUALITY = {
@@ -176,7 +182,7 @@ local function header(index)
         return made
     end
     made = CreateFrame("Frame", nil, frame.content)
-    made:SetSize(VIEW_WIDTH, HEADER)
+    made:SetSize(frame.viewWidth, HEADER)
     made.icon = made:CreateTexture(nil, "ARTWORK")
     made.icon:SetSize(18, 18)
     made.icon:SetPoint("LEFT", made, "LEFT", 0, 0)
@@ -250,11 +256,55 @@ local function renderSlot(button, item)
     end
 end
 
+-- The layout the player has picked.
+local function layout()
+    return ns.db.mirrorLayout and MIRROR or SECTIONS
+end
+
+-- The window, its view of the bank and the controls above it, to the width of
+-- the layout. Done each time it is drawn: the player can change the layout
+-- from the settings page while the window is closed.
+local function sizeWindow(chosen)
+    local width = PADDING * 2 + chosen.columns * SLOT + (chosen.columns - 1) * GAP
+    frame.viewWidth = width - PADDING * 2
+    frame:SetSize(width, HEIGHT)
+    frame.scroll:SetSize(frame.viewWidth, VIEW_HEIGHT)
+    frame.content:SetWidth(frame.viewWidth)
+    frame.search:SetWidth(chosen.search)
+    if frame.dropdown then
+        frame.dropdown:SetWidth(chosen.dropdown)
+    end
+end
+
+-- What is drawn, top to bottom: each a heading, or none, over containers
+-- whose slots run on from one to the next. In the game's layout the tabs
+-- become one section with no heading, as the game draws them; a bank bag or
+-- the main bank still has its heading, and the tabs after it a section of
+-- their own. In the other, every container is a section.
+local function sections(character, chosen)
+    local list = {}
+    for _, container in ipairs(character and character.containers or {}) do
+        local last = list[#list]
+        if chosen == MIRROR and ns.Bank.IsTab(container) then
+            if not (last and last.run) then
+                last = { run = true, containers = {} }
+                table.insert(list, last)
+            end
+            table.insert(last.containers, container)
+        else
+            table.insert(list, { heading = container, containers = { container } })
+        end
+    end
+    return list
+end
+
 --- Draw the character shown: the picker, each section and slot, the footer.
 function Window.Refresh()
     if not frame then
         return
     end
+    local chosen = layout()
+    sizeWindow(chosen)
     shownKey = shownKey or ns.Bank.CharacterKey()
     local character = ns.Bank.Get(shownKey)
     if frame.dropdown then
@@ -268,26 +318,34 @@ function Window.Refresh()
     end
 
     local y, headers, slots = 0, 0, 0
-    for _, container in ipairs(character and character.containers or {}) do
-        headers = headers + 1
-        local heading = header(headers)
-        heading:ClearAllPoints()
-        heading:SetPoint("TOPLEFT", frame.content, "TOPLEFT", 0, -y)
-        heading.text:SetText(container.name)
-        heading.icon:SetTexture(container.icon or BANK_ICON)
-        heading:Show()
-        y = y + HEADER
-        for slot = 1, container.size do
-            slots = slots + 1
-            local button = slotButton(slots)
-            local column = (slot - 1) % PER_ROW
-            local row = math.floor((slot - 1) / PER_ROW)
-            button:ClearAllPoints()
-            button:SetPoint("TOPLEFT", frame.content, "TOPLEFT", column * (SLOT + GAP), -(y + row * (SLOT + GAP)))
-            renderSlot(button, container.slots[slot])
-            button:Show()
+    for _, section in ipairs(sections(character, chosen)) do
+        local container = section.heading
+        if container then
+            headers = headers + 1
+            local heading = header(headers)
+            heading:ClearAllPoints()
+            heading:SetPoint("TOPLEFT", frame.content, "TOPLEFT", 0, -y)
+            heading:SetWidth(frame.viewWidth)
+            heading.text:SetText(container.name)
+            heading.icon:SetTexture(container.icon or BANK_ICON)
+            heading:Show()
+            y = y + HEADER
         end
-        y = y + math.ceil(container.size / PER_ROW) * (SLOT + GAP) + SECTION_GAP
+        local placed = 0 -- slots in this section so far, across its containers
+        for _, part in ipairs(section.containers) do
+            for slot = 1, part.size do
+                slots = slots + 1
+                local button = slotButton(slots)
+                local column = placed % chosen.columns
+                local row = math.floor(placed / chosen.columns)
+                button:ClearAllPoints()
+                button:SetPoint("TOPLEFT", frame.content, "TOPLEFT", column * (SLOT + GAP), -(y + row * (SLOT + GAP)))
+                renderSlot(button, part.slots[slot])
+                button:Show()
+                placed = placed + 1
+            end
+        end
+        y = y + math.ceil(placed / chosen.columns) * (SLOT + GAP) + SECTION_GAP
     end
     for index = headers + 1, #frame.headers do
         frame.headers[index]:Hide()
@@ -344,8 +402,7 @@ end
 local function createPicker()
     local ok, dropdown = pcall(CreateFrame, "DropdownButton", nil, frame, "WowStyle1DropdownTemplate")
     if ok and dropdown and dropdown.SetupMenu then
-        dropdown:SetWidth(200)
-        dropdown:SetPoint("TOPLEFT", frame, "TOPLEFT", PADDING, -BAR_TOP)
+        dropdown:SetPoint("TOPLEFT", frame, "TOPLEFT", PADDING, -BAR_TOP) -- its width is the layout's
         dropdown:SetupMenu(function(_, root)
             local keys = ns.Bank.Characters()
             for _, key in ipairs(keys) do
@@ -437,7 +494,6 @@ end
 
 local function create()
     frame = createWindowFrame()
-    frame:SetSize(WIDTH, HEIGHT)
     frame:SetFrameStrata("HIGH")
     frame:SetClampedToScreen(true)
     frame:SetMovable(true)
@@ -460,7 +516,7 @@ local function create()
     createPicker()
 
     frame.search = createSearchBox(frame)
-    frame.search:SetSize(180, 20)
+    frame.search:SetHeight(20) -- its width is the layout's
     frame.search:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -PADDING - 4, -BAR_TOP)
     frame.search:SetAutoFocus(false)
     frame.search:HookScript("OnTextChanged", function(self)
@@ -477,10 +533,9 @@ local function create()
     end)
 
     frame.scroll = CreateFrame("ScrollFrame", nil, frame)
-    frame.scroll:SetSize(VIEW_WIDTH, VIEW_HEIGHT)
     frame.scroll:SetPoint("TOPLEFT", frame, "TOPLEFT", PADDING, -TOP)
     frame.content = CreateFrame("Frame", nil, frame.scroll)
-    frame.content:SetSize(VIEW_WIDTH, 1)
+    frame.content:SetHeight(1)
     frame.scroll:SetScrollChild(frame.content)
     frame.scroll:EnableMouseWheel(true)
     frame.scroll:SetScript("OnMouseWheel", function(_, delta)
@@ -490,6 +545,7 @@ local function create()
     frame.footer = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     frame.footer:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", PADDING + 4, PADDING + 4)
 
+    sizeWindow(layout())
     frame:SetScript("OnShow", function()
         Window.Refresh()
     end)

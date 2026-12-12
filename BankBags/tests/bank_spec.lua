@@ -266,6 +266,25 @@ describe("bank tabs", function()
         assertEqual(TAB_ICON, containers[2].icon)
     end)
 
+    it("marks each tab as one, so the window can run them together", function()
+        local containers = saved(withTabs())
+        assertTrue(containers[1].tab)
+        assertTrue(containers[2].tab)
+    end)
+
+    it("does not mark the main bank or a bank bag", function()
+        local ns, env = helpers.loggedIn(function(e)
+            local main = {}
+            for slot = 1, 24 do main[slot] = false end
+            helpers.bank(e, { [-1] = main, [5] = { false, false, false, false } }, { [5] = BAG })
+        end)
+        helpers.fire(env, "BANKFRAME_OPENED")
+        local containers = ns.db.characters["Stormwind-Carl"].containers
+        assertEqual(2, #containers)
+        assertFalse(containers[1].tab and true or false)
+        assertFalse(containers[2].tab and true or false)
+    end)
+
     it("never saves the keyring, which Forever numbers where Classic keeps its bank", function()
         local containers = saved(withTabs(KEY))
         assertEqual(2, #containers)
@@ -416,5 +435,41 @@ describe("a keyring an earlier BankBags saved as the bank", function()
         local containers = ns.db.characters["Stormwind-Alt"].containers
         assertEqual(2, #containers)
         assertEqual(-1, containers[1].id)
+    end)
+end)
+
+describe("telling a tab from a bank bag", function()
+    local function loaded(classic)
+        return helpers.loggedIn(function(e)
+            if classic then
+                e.Enum = { BagIndex = { Bank = -1, Keyring = -2 } }
+            else
+                e.NUM_BAG_SLOTS, e.NUM_TOTAL_EQUIPPED_BAG_SLOTS, e.NUM_BANKBAGSLOTS = 4, 5, 6
+                e.Enum = { BagIndex = FOREVER_BAGS }
+            end
+        end)
+    end
+
+    it("trusts the mark a tab was saved with", function()
+        local ns = loaded()
+        assertTrue(ns.Bank.IsTab({ id = 6, name = "Mats", size = 4, slots = {}, tab = true }))
+        assertFalse(ns.Bank.IsTab({ id = 5, name = "Bag", size = 4, slots = {}, link = BAG.link, tab = false }))
+    end)
+
+    -- A copy saved before tabs were marked: its tabs are the containers with
+    -- no bag item of their own that are not Classic's main bank.
+    it("knows a tab saved without the mark by its having no bag item", function()
+        local ns = loaded()
+        assertTrue(ns.Bank.IsTab({ id = 6, name = "Tab 1", size = 4, slots = {} }))
+    end)
+
+    it("knows a bank bag saved without the mark by its bag item", function()
+        local ns = loaded(true)
+        assertFalse(ns.Bank.IsTab({ id = 5, name = "Mooncloth Bag", size = 4, slots = {}, link = BAG.link }))
+    end)
+
+    it("never takes Classic's main bank for a tab", function()
+        local ns = loaded(true)
+        assertFalse(ns.Bank.IsTab({ id = -1, name = "Bank", size = 24, slots = {} }))
     end)
 end)

@@ -5,11 +5,26 @@ Your bank, and every character's, from anywhere in the world.
 The game only sends a bank's contents while you stand at a banker, so
 BankBags saves a copy each time you open your bank, and again after every
 change while it is open. Open the window with `/bb` or the minimap button to
-see it anywhere: the main bank first, then each bank bag under its name. Hover
+see it anywhere, laid out as the game's own bank window is (below). Hover
 an item for its tooltip; shift-click links it in chat. The search box dims
 everything that doesn't match. The dropdown under the title picks whose bank
 to show, from every character whose bank is saved; the footer says when the
 copy was made.
+
+## Layout
+
+By default the window mirrors the game's bank window: every bank tab run on
+in one grid, eight slots to a row, each tab picking up in the slot after the
+last one's, with nothing drawn between them. An item sits where it does in
+the game's window.
+
+Untick **Show tabs as one grid, like the game's bank window** on the settings
+page for the older layout instead: a section for each tab, or for the main
+bank and each bank bag, under its name and icon, twelve slots to a row. The
+window is wider for it.
+
+A bank bag, and Classic's main bank, always keep their heading; only tabs run
+on.
 
 ## Quest items in the bank
 
@@ -76,6 +91,7 @@ begin with:
 
 | Setting | Does |
 |---|---|
+| Show tabs as one grid, like the game's bank window | The window's layout; off, a section to each tab |
 | Show quest items in the bank on the quest tracker and map | The notes on the tracker and in the map's quest log |
 | Count my other characters' banks on this realm | Adds alts to the notes |
 | Mark ticked objectives I can't hand in yet in red | The red notes, and `(7 carried)` |
