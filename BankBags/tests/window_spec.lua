@@ -16,11 +16,44 @@ local function carl(env)
     }
 end
 
+-- The bank window as the game's own: one grid, eight to a row, a tab running
+-- on from the last. These tests are about the other layout, a section for
+-- each container with its name over it, so they ask for that.
 local function opened()
     local ns, env = helpers.loggedIn()
+    ns.db.mirrorLayout = false
     ns.db.characters["Stormwind-Carl"] = carl(env)
     ns.Window.Open()
     return ns, env, ns.Window.Frame()
+end
+
+-- Carl's Forever bank saved as it is now: three tabs of 12, 12 and 6 slots,
+-- Linen in the first slot of each and Boots in the last of the second.
+local function tabbed(env, flagged)
+    local function tab(id, name, size, slots)
+        return { id = id, name = name, icon = 133784, size = size, slots = slots, tab = flagged or nil }
+    end
+    return {
+        name = "Carl", realm = "Stormwind", class = "DRUID", saved = env.__now - 60,
+        containers = {
+            tab(6, "Tab 1", 12, { [1] = LINEN }),
+            tab(7, "Tab 2", 12, { [1] = LINEN, [12] = BOOTS }),
+            tab(8, "Tab 3", 6, { [1] = LINEN }),
+        },
+    }
+end
+
+local function openedTabbed(setup, flagged)
+    local ns, env = helpers.loggedIn()
+    if setup then setup(ns, env) end
+    ns.db.characters["Stormwind-Carl"] = tabbed(env, flagged == nil and true or flagged)
+    ns.Window.Open()
+    return ns, env, ns.Window.Frame()
+end
+
+local function at(button)
+    local _, _, _, x, y = button:GetPoint(1)
+    return x, y
 end
 
 local function shown(list)
@@ -28,6 +61,106 @@ local function shown(list)
     for _, item in ipairs(list) do if item:IsShown() then n = n + 1 end end
     return n
 end
+
+describe("the bank window, laid out as the game's own", function()
+    it("is the layout until the player picks the other", function()
+        local ns = helpers.loggedIn()
+        assertTrue(ns.db.mirrorLayout)
+    end)
+
+    it("runs the tabs on in one grid, eight to a row, with no heading over any", function()
+        local _, _, frame = openedTabbed()
+        assertEqual(0, shown(frame.headers))
+        assertEqual(30, shown(frame.slots))
+        local x1, y1 = at(frame.slots[1])
+        local x8, y8 = at(frame.slots[8])
+        local x9, y9 = at(frame.slots[9])
+        assertEqual(y1, y8)
+        assertEqual(7 * 41, x8 - x1)
+        assertEqual(x1, x9)
+        assertEqual(y1 - 41, y9)
+    end)
+
+    -- Tab 1 ends four slots into the second row; Tab 2 begins right there, as
+    -- it does in the game's own window, rather than on a row of its own.
+    it("starts a tab in the slot after the last one's, mid-row", function()
+        local _, _, frame = openedTabbed()
+        local x12, y12 = at(frame.slots[12])
+        local x13, y13 = at(frame.slots[13])
+        assertEqual(y12, y13, "Tab 2's first slot is in Tab 1's last row")
+        assertEqual(x12 + 41, x13)
+        assertEqual(LINEN.icon, frame.slots[13].item.icon)
+        assertEqual(BOOTS.icon, frame.slots[24].item.icon, "Tab 2's last slot")
+        assertEqual(LINEN.icon, frame.slots[25].item.icon, "Tab 3 follows it")
+    end)
+
+    it("knows a tab saved before tabs were marked, by the bag it never had", function()
+        local _, _, frame = openedTabbed(nil, false)
+        assertEqual(0, shown(frame.headers))
+        assertEqual(30, shown(frame.slots))
+    end)
+
+    it("still gives a bank bag its heading, and sets it apart from the tabs", function()
+        local ns, env = helpers.loggedIn()
+        local character = tabbed(env, true)
+        character.containers[4] = {
+            id = 5, name = "Mooncloth Bag", icon = 133652, size = 4, slots = {},
+            link = "|cffffffff|Hitem:4238::|h[Mooncloth Bag]|h|r",
+        }
+        ns.db.characters["Stormwind-Carl"] = character
+        ns.Window.Open()
+        local frame = ns.Window.Frame()
+        assertEqual(1, shown(frame.headers))
+        assertEqual("Mooncloth Bag", frame.headers[1].text:GetText())
+        local _, lastTab = at(frame.slots[30])
+        local _, _, _, _, heading = frame.headers[1]:GetPoint(1)
+        assertTrue(heading < lastTab - 37, "under the tabs' last row, not beside it")
+    end)
+
+    it("is a window eight slots wide, its search and dropdown side by side inside it", function()
+        local _, _, frame = openedTabbed()
+        assertEqual(14 * 2 + 8 * 37 + 7 * 4, frame:GetWidth())
+        assertEqual(frame:GetWidth() - 28, frame.scroll:GetWidth())
+        local gap = frame.scroll:GetWidth() - 4 - frame.dropdown:GetWidth() - frame.search:GetWidth()
+        assertTrue(gap >= 8, "room between the dropdown and the search: " .. gap)
+    end)
+end)
+
+describe("the bank window, laid out a section to a container", function()
+    it("gives each tab its heading and twelve slots to a row, when the player asks", function()
+        local _, _, frame = openedTabbed(function(ns) ns.db.mirrorLayout = false end)
+        assertEqual(3, shown(frame.headers))
+        assertEqual("Tab 2", frame.headers[2].text:GetText())
+        local x1, y1 = at(frame.slots[1])
+        local x12, y12 = at(frame.slots[12])
+        local x13, y13 = at(frame.slots[13])
+        assertEqual(y1, y12)
+        assertEqual(11 * 41, x12 - x1)
+        assertTrue(y13 < y1 - 41, "Tab 2 starts under its own heading")
+    end)
+
+    it("is a window twelve slots wide", function()
+        local _, _, frame = openedTabbed(function(ns) ns.db.mirrorLayout = false end)
+        assertEqual(14 * 2 + 12 * 37 + 11 * 4, frame:GetWidth())
+        assertEqual(frame:GetWidth() - 28, frame.scroll:GetWidth())
+        assertEqual(frame:GetWidth() - 28, frame.headers[1]:GetWidth())
+        local gap = frame.scroll:GetWidth() - 4 - frame.dropdown:GetWidth() - frame.search:GetWidth()
+        assertTrue(gap >= 8, "room between the dropdown and the search: " .. gap)
+    end)
+
+    it("changes the open window as the choice changes", function()
+        local ns, _, frame = openedTabbed()
+        assertEqual(0, shown(frame.headers))
+        ns.db.mirrorLayout = false
+        ns.Window.Refresh()
+        assertEqual(3, shown(frame.headers))
+        assertEqual(14 * 2 + 12 * 37 + 11 * 4, frame:GetWidth())
+        ns.db.mirrorLayout = true
+        ns.Window.Refresh()
+        assertEqual(0, shown(frame.headers))
+        assertEqual(14 * 2 + 8 * 37 + 7 * 4, frame:GetWidth())
+    end)
+end)
 
 describe("the bank window", function()
     it("draws a section for the bank and each bag, with its name", function()

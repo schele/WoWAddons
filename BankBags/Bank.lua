@@ -201,6 +201,17 @@ local function chosenIcon(tab)
     return icon
 end
 
+--- Whether a saved container is a bank tab rather than the main bank or a
+-- bank bag. A copy saved since tabs were marked says so. An older one is told
+-- by what a tab never has: a bag item of its own, which every bank bag has
+-- and the main bank, Classic's, is spared by its place.
+function Bank.IsTab(container)
+    if container.tab ~= nil then
+        return container.tab == true
+    end
+    return container.link == nil and container.id ~= MAIN
+end
+
 --- The bank as it is: the main bank, then each bank bag or tab that has slots.
 function Bank.Read()
     local tabs = tabData()
@@ -221,6 +232,7 @@ function Bank.Read()
                     or ("Tab " .. tabCount)
                 copy.icon = chosenIcon(tab) or TAB_ICON
                 copy.link = nil
+                copy.tab = true
             end
             table.insert(containers, copy)
         end

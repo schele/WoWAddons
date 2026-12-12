@@ -95,6 +95,7 @@ local HEADING_GAP = 10
 -- ns.db[key]. An indented one refines the one above it.
 local OPTION_HEIGHT = 28
 local OPTIONS = {
+    { key = "mirrorLayout", label = "Show tabs as one grid, like the game's bank window" },
     { key = "questNotes", label = "Show quest items in the bank on the quest tracker and map" },
     { key = "questAlts", label = "Count my other characters' banks on this realm", indent = 24 },
     { key = "questWarn", label = "Mark ticked objectives I can't hand in yet in red", indent = 24 },
