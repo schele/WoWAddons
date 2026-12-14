@@ -3,7 +3,7 @@
 ## Notes: Hover a slot on the character sheet to see what else you could wear there, and give each form, and your mount, its own gear set.
 ## IconTexture: Interface\AddOns\WardrobeForever\icon
 ## Author: Skyler
-## Version: 0.2.0
+## Version: 0.3.0
 ## X-Wago-ID: ZKbqZd61
 ## SavedVariablesPerCharacter: WardrobeForeverCharDB
 
