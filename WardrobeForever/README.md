@@ -80,6 +80,29 @@ the form puts it on. Shifting out puts back what you had on.
 
 Works for any class's forms or stances: whatever is on your stance bar.
 
+## Gear for riding
+
+Pick a set for Mounted, say Carrot on a Stick and the boots with Mithril
+Spurs, and getting on a mount puts it on. Getting off puts back what you
+had on.
+
+- **It is the row under the forms** in Options, AddOns, WardrobeForever,
+  for every class, forms or not. "Leave gear alone" is the default.
+- **It goes on over your form's set.** A warrior in Battle Stance keeps the
+  stance's weapon and gets the riding trinket. Getting off puts the
+  stance's own items back where the riding set took their slots.
+- **Knocked off in a fight**, your normal gear waits for the fight to end,
+  like any swap in combat. Get off before you pull and it is back first.
+- **A trinket you use goes on cooldown when it is put back** (the game's
+  rule for equipping a trinket with a use), so it may not be ready the
+  moment you get off.
+- The rest works as for forms: only the set's slots change, a slot you
+  change by hand while mounted stays as you left it, and it survives
+  /reload.
+
+Whether the riding items speed your mount up on Forever is the game's
+business: check it there.
+
 ## Finding an icon for a set
 
 The icon window that New Set opens gets a search box beside its
@@ -90,7 +113,7 @@ Click an icon in the results to pick it, as before; clear the box for the
 whole list again.
 
 It has a page in the game's options (Options, AddOns, WardrobeForever): what
-hovering does, and the set to wear in each form.
+hovering does, the set to wear in each form, and the one to wear mounted.
 
 ## How it works
 
@@ -101,8 +124,9 @@ WardrobeForever only adds closing it again once the mouse has moved away.
 
 The form sets (`Forms.lua`) work out the gear wanted: the normal gear,
 remembered when a set first changes a slot, with the current form's set on
-top. It is put on when something asks for it (a shift, the end of a fight,
-a new choice, a change to the sets); any other gear change only finishes
+top, and on a mount (`IsMounted()`) the Mounted set over that. It is put on
+when something asks for it (a shift, getting on or off a mount, the end of
+a fight, a new choice, a change to the sets); any other gear change only finishes
 that work or notices a slot changed by hand. Items move one slot at a time
 with the cursor, the way Blizzard's pop-out does. The game answers each
 swap a moment later, so a slot counts as done only once the item is seen in
@@ -110,7 +134,10 @@ it, and neither weapon hand moves while the other is on its way. Items are
 known by GUID, so two of the same ring are told apart. The remembered gear
 is saved per character (`WardrobeForeverCharDB`). Nothing is tried while
 `InCombatLockdown()`: Forever blocks addons from equipping then, weapons
-too ("Interface action failed because of an AddOn").
+too ("Interface action failed because of an AddOn"). A mount is noticed
+from `PLAYER_MOUNT_DISPLAY_CHANGED`, and from the player's `UNIT_AURA` when
+`IsMounted()` no longer matches what was last seen, in case Forever's client
+skips the mount event for some way off.
 
 The stance bar buttons (`Stance.lua`) are `SecureActionButtonTemplate`
 macro buttons parented over `StanceBar.actionButtons`. Each macro is

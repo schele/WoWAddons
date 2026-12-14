@@ -60,11 +60,13 @@ local function ensureBuilt()
         .. "and the list. Alt, and the arrows that pin a list open, work as "
         .. "they always did.\n\n"
         .. "Pick a set for a form below, and shifting into the form puts it on; "
-        .. "shifting out puts back what you had on. Make sets on the character "
-        .. "sheet: the arrow at its top right, then the Equipment Manager tab. "
-        .. "The game lets no addon change gear in a fight, so a shift in combat "
-        .. "is worn when the fight ends; but click the stance bar to shift, and "
-        .. "the set's weapons swap in the same click, even in a fight."
+        .. "shifting out puts back what you had on. The Mounted set goes on, over "
+        .. "the form's, when you get on a mount, and comes off when you get off. "
+        .. "Make sets on the character sheet: the arrow at its top right, then "
+        .. "the Equipment Manager tab. The game lets no addon change gear in a "
+        .. "fight, so a shift in combat, or a fall from your mount, is worn when "
+        .. "the fight ends; but click the stance bar to shift, and the set's "
+        .. "weapons swap in the same click, even in a fight."
     )
     Panel.about = about
 
@@ -74,20 +76,18 @@ local function ensureBuilt()
     Panel.noForms = noForms
 end
 
--- One row per form: its name, and a dropdown of this character's sets.
--- Rows are kept and reused; the page fills them each time it opens, since
--- forms are learned and sets made while the game runs.
+-- One row per form, then one for Mounted: a name, and a dropdown of this
+-- character's sets. Rows are kept and reused; the page fills and places
+-- them each time it opens, since forms are learned and sets made while the
+-- game runs.
 local rows = {}
 
-local function formRow(index)
-    if rows[index] then
-        return rows[index]
-    end
+--- A row choosing the set for `row.key`: a form's spell ID, or Forms.MOUNTED.
+local function newRow()
     local row = {}
 
     local dropdown = CreateFrame("DropdownButton", nil, panel, "WowStyle1DropdownTemplate")
     dropdown:SetWidth(DROPDOWN_WIDTH)
-    dropdown:SetPoint("TOPLEFT", Panel.about, "BOTTOMLEFT", LABEL_WIDTH, -HINT_GAP - (index - 1) * ROW_HEIGHT)
     row.dropdown = dropdown
 
     local label = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
@@ -97,10 +97,10 @@ local function formRow(index)
     row.label = label
 
     local function isSelected(setID)
-        return (ns.Forms.GetSet(row.spellID) or false) == setID
+        return (ns.Forms.GetSet(row.key) or false) == setID
     end
     local function setSelected(setID)
-        ns.Forms.SetSet(row.spellID, setID or nil)
+        ns.Forms.SetSet(row.key, setID or nil)
     end
     dropdown:SetupMenu(function(_, root)
         root:CreateRadio(NONE, isSelected, setSelected, false)
@@ -108,22 +108,28 @@ local function formRow(index)
             root:CreateRadio(set.name, isSelected, setSelected, set.setID)
         end
     end)
-
-    rows[index] = row
     return row
+end
+
+--- Fill `row` and hang it at `position`, counted in rows under the
+-- description.
+local function showRow(row, key, name, position)
+    row.key = key
+    row.label:SetText(name)
+    row.dropdown:ClearAllPoints()
+    row.dropdown:SetPoint("TOPLEFT", Panel.about, "BOTTOMLEFT", LABEL_WIDTH, -HINT_GAP - (position - 1) * ROW_HEIGHT)
+    row.label:Show()
+    row.dropdown:Show()
+    row.dropdown:GenerateMenu() -- the set picked may have changed elsewhere
 end
 
 local function refreshForms()
     local forms = ns.Forms and ns.Forms.List() or {}
     Panel.forms = {}
     for index, form in ipairs(forms) do
-        local row = formRow(index)
-        row.spellID = form.spellID
-        row.label:SetText(form.name)
-        row.label:Show()
-        row.dropdown:Show()
-        row.dropdown:GenerateMenu() -- the set picked may have changed elsewhere
-        Panel.forms[index] = row
+        rows[index] = rows[index] or newRow()
+        showRow(rows[index], form.spellID, form.name, index)
+        Panel.forms[index] = rows[index]
     end
     for index = #forms + 1, #rows do
         rows[index].label:Hide()
@@ -133,6 +139,11 @@ local function refreshForms()
         Panel.noForms:Show()
     else
         Panel.noForms:Hide()
+    end
+    -- Mounted, under the forms or under the line saying there are none.
+    if ns.Forms then
+        Panel.mounted = Panel.mounted or newRow()
+        showRow(Panel.mounted, ns.Forms.MOUNTED, "Mounted", math.max(#forms, 1) + 1)
     end
 end
 

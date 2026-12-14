@@ -731,3 +731,175 @@ describe("weapons swapped by a stance button's click", function()
         assertEqual("staff-cat", ns.Forms.SetItems(1)[SLOT.MAINHAND])
     end)
 end)
+
+describe("riding gear", function()
+    local BATTLE = helpers.BATTLE
+
+    --- Worn: a trinket used in fights and plain boots. Set 3, "Riding":
+    -- Carrot on a Stick in the top trinket slot and the boots with Mithril
+    -- Spurs, chosen for Mounted. `extra` sees the client before login.
+    local function rider(extra)
+        local ns, env = helpers.start(nil, function(env)
+            helpers.wear(env, SLOT.TRINKET0, "trinket-fight")
+            helpers.wear(env, SLOT.FEET, "feet-plain")
+            helpers.stow(env, "carrot", SLOT.TRINKET0)
+            helpers.stow(env, "feet-spurs", SLOT.FEET)
+            helpers.makeSet(env, 3, "Riding", { [SLOT.TRINKET0] = "carrot", [SLOT.FEET] = "feet-spurs" })
+            if extra then extra(env) end
+        end)
+        ns.Forms.SetSet(ns.Forms.MOUNTED, 3)
+        return ns, env
+    end
+
+    it("puts on the Mounted set when you get on a mount", function()
+        local _, env = rider()
+        helpers.mount(env, true)
+        assertEqual("carrot", helpers.wearing(env, SLOT.TRINKET0))
+        assertEqual("feet-spurs", helpers.wearing(env, SLOT.FEET))
+    end)
+
+    it("puts back what you wore when you get off", function()
+        local _, env = rider()
+        helpers.mount(env, true)
+        helpers.mount(env, false)
+        assertEqual("trinket-fight", helpers.wearing(env, SLOT.TRINKET0))
+        assertEqual("feet-plain", helpers.wearing(env, SLOT.FEET))
+        assertTrue(helpers.inBags(env, "carrot"))
+        assertTrue(helpers.inBags(env, "feet-spurs"))
+    end)
+
+    it("changes nothing on a mount left on Leave gear alone", function()
+        local ns, env = rider()
+        ns.Forms.SetSet(ns.Forms.MOUNTED, nil)
+        helpers.mount(env, true)
+        assertEqual(0, env.__pickups)
+    end)
+
+    it("is not a form on the stance bar", function()
+        local ns = rider(helpers.druid)
+        assertEqual(4, #ns.Forms.List())
+    end)
+
+    it("wears the riding gear over a stance's set, and keeps the stance's set when you get off", function()
+        local ns, env = rider(function(env)
+            helpers.warrior(env)
+            helpers.wear(env, SLOT.MAINHAND, "sword")
+            helpers.stow(env, "axe-battle", SLOT.MAINHAND)
+            helpers.makeSet(env, 1, "Battle", { [SLOT.MAINHAND] = "axe-battle" })
+        end)
+        ns.Forms.SetSet(BATTLE, 1)
+        assertEqual("axe-battle", helpers.wearing(env, SLOT.MAINHAND))
+
+        helpers.mount(env, true)
+        assertEqual("axe-battle", helpers.wearing(env, SLOT.MAINHAND), "the stance's axe stays on")
+        assertEqual("carrot", helpers.wearing(env, SLOT.TRINKET0))
+
+        helpers.mount(env, false)
+        assertEqual("axe-battle", helpers.wearing(env, SLOT.MAINHAND))
+        assertEqual("trinket-fight", helpers.wearing(env, SLOT.TRINKET0))
+    end)
+
+    it("puts the stance's own item back when the riding gear took its slot", function()
+        local ns, env = rider(function(env)
+            helpers.warrior(env)
+            helpers.stow(env, "feet-battle", SLOT.FEET)
+            helpers.makeSet(env, 1, "Battle", { [SLOT.FEET] = "feet-battle" })
+        end)
+        ns.Forms.SetSet(BATTLE, 1)
+        helpers.mount(env, true)
+        assertEqual("feet-spurs", helpers.wearing(env, SLOT.FEET))
+
+        helpers.mount(env, false)
+        assertEqual("feet-battle", helpers.wearing(env, SLOT.FEET))
+    end)
+
+    -- A daze or a hit can knock you off in a fight, where Forever lets no
+    -- addon change gear.
+    it("waits for the fight to end when you are knocked off in one", function()
+        local _, env = rider()
+        helpers.mount(env, true)
+        helpers.fight(env, true)
+        helpers.mount(env, false)
+        assertEqual("carrot", helpers.wearing(env, SLOT.TRINKET0))
+        assertEqual(0, env.__blocked, "never asks for what the game blocks")
+
+        helpers.fight(env, false)
+        assertEqual("trinket-fight", helpers.wearing(env, SLOT.TRINKET0))
+        assertEqual("feet-plain", helpers.wearing(env, SLOT.FEET))
+    end)
+
+    -- Forever's own events are not proven yet: the mount's aura shows it too.
+    it("notices a mount from the player's auras alone", function()
+        local _, env = rider()
+        env.__mounted = true
+        helpers.fire(env, "UNIT_AURA", "player")
+        assertEqual("carrot", helpers.wearing(env, SLOT.TRINKET0))
+
+        env.__mounted = false
+        helpers.fire(env, "UNIT_AURA", "player")
+        assertEqual("trinket-fight", helpers.wearing(env, SLOT.TRINKET0))
+    end)
+
+    it("leaves boots you changed by hand while mounted", function()
+        local _, env = rider(function(env)
+            helpers.stow(env, "feet-fancy", SLOT.FEET)
+        end)
+        helpers.mount(env, true)
+        helpers.byHand(env, SLOT.FEET, "feet-fancy")
+
+        helpers.mount(env, false)
+        assertEqual("feet-fancy", helpers.wearing(env, SLOT.FEET))
+        assertEqual("trinket-fight", helpers.wearing(env, SLOT.TRINKET0), "the rest still comes back")
+    end)
+
+    it("puts the spurs on again next ride after boots changed by hand", function()
+        local _, env = rider(function(env)
+            helpers.stow(env, "feet-fancy", SLOT.FEET)
+        end)
+        helpers.mount(env, true)
+        helpers.byHand(env, SLOT.FEET, "feet-fancy")
+        helpers.mount(env, false)
+
+        helpers.mount(env, true)
+        assertEqual("feet-spurs", helpers.wearing(env, SLOT.FEET))
+    end)
+
+    it("swaps nothing on a login on a mount before the game has sent the sets", function()
+        local _, first = rider()
+        helpers.mount(first, true)
+        local _, env = helpers.start(first.WardrobeForeverCharDB, function(env)
+            helpers.wear(env, SLOT.TRINKET0, "carrot")
+            helpers.wear(env, SLOT.FEET, "feet-spurs")
+            helpers.stow(env, "trinket-fight", SLOT.TRINKET0)
+            helpers.stow(env, "feet-plain", SLOT.FEET)
+            env.__mounted = true
+        end)
+        assertEqual(0, env.__pickups)
+        assertEqual("carrot", helpers.wearing(env, SLOT.TRINKET0))
+    end)
+
+    it("treats a deleted Riding set as Leave gear alone", function()
+        local ns, env = rider()
+        env.__sets[3] = nil
+        helpers.fire(env, "EQUIPMENT_SETS_CHANGED")
+        assertNil(ns.Forms.GetSet(ns.Forms.MOUNTED))
+    end)
+
+    it("puts your normal gear back after a reload on a mount", function()
+        local _, first = rider()
+        helpers.mount(first, true)
+        local _, env = helpers.start(first.WardrobeForeverCharDB, function(env)
+            helpers.wear(env, SLOT.TRINKET0, "carrot")
+            helpers.wear(env, SLOT.FEET, "feet-spurs")
+            helpers.stow(env, "trinket-fight", SLOT.TRINKET0)
+            helpers.stow(env, "feet-plain", SLOT.FEET)
+            helpers.makeSet(env, 3, "Riding", { [SLOT.TRINKET0] = "carrot", [SLOT.FEET] = "feet-spurs" })
+            env.__mounted = true
+        end)
+        assertEqual(0, env.__pickups, "nothing to swap on the way in")
+
+        helpers.mount(env, false)
+        assertEqual("trinket-fight", helpers.wearing(env, SLOT.TRINKET0))
+        assertEqual("feet-plain", helpers.wearing(env, SLOT.FEET))
+    end)
+end)
