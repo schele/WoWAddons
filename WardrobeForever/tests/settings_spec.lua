@@ -166,3 +166,65 @@ describe("the Forms section", function()
         assertMatch("even in a fight", panel.about:GetText())
     end)
 end)
+
+describe("the Mounted row", function()
+    --- A druid with sets "Cat" (1) and "Bear" (2), the page open.
+    local function druidPage()
+        local ns, env = helpers.start(nil, function(env)
+            helpers.druid(env)
+            helpers.makeSet(env, 1, "Cat", {})
+            helpers.makeSet(env, 2, "Bear", {})
+        end)
+        ns.SettingsPanel.panel:Show()
+        return ns, env, ns.SettingsPanel
+    end
+
+    --- How far under the description the row's dropdown hangs.
+    local function drop(row)
+        local point = row.dropdown.points[1]
+        assertEqual("TOPLEFT", point[1])
+        assertEqual("BOTTOMLEFT", point[3])
+        return point[5], point[2]
+    end
+
+    it("comes after the forms, as the next row", function()
+        local _, _, panel = druidPage()
+        assertEqual("Mounted", panel.mounted.label:GetText())
+        local y, anchor = drop(panel.mounted)
+        assertEqual(panel.about, anchor)
+        assertEqual(-16 - 4 * 30, y, "under the four forms")
+    end)
+
+    it("offers Leave gear alone and every set", function()
+        local _, _, panel = druidPage()
+        local texts = {}
+        for index, radio in ipairs(panel.mounted.dropdown.radios) do
+            texts[index] = radio.text
+        end
+        assertEqual("Leave gear alone, Cat, Bear", table.concat(texts, ", "))
+    end)
+
+    it("saves the set you pick for riding", function()
+        local ns, _, panel = druidPage()
+        panel.mounted.dropdown:Pick(3)
+        assertEqual(2, ns.Forms.GetSet(ns.Forms.MOUNTED))
+        assertEqual("Bear", panel.mounted.dropdown.selectionText)
+        assertNil(ns.Forms.GetSet(helpers.BEAR), "Bear Form keeps its own choice")
+    end)
+
+    it("is there for a character without forms, under the line that says so", function()
+        local ns = helpers.start(nil)
+        ns.SettingsPanel.panel:Show()
+        local panel = ns.SettingsPanel
+        assertTrue(panel.mounted.dropdown:IsShown())
+        assertEqual(-16 - 30, (drop(panel.mounted)))
+    end)
+
+    it("moves down when a form is learned", function()
+        local _, env, panel = druidPage()
+        panel.panel:Hide()
+        table.insert(env.__forms, { spellID = 24858, name = "Moonkin Form" })
+        panel.panel:Show()
+        assertEqual(-16 - 5 * 30, (drop(panel.mounted)))
+    end)
+end)

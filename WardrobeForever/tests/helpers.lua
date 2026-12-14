@@ -181,6 +181,24 @@ function M.shift(env, spellID)
     M.fire(env, "UPDATE_SHAPESHIFT_FORM")
 end
 
+M.BATTLE, M.DEFENSIVE = 2457, 71
+
+--- A warrior's stance bar, in Battle Stance: never out of a stance.
+function M.warrior(env)
+    env.__class = "WARRIOR"
+    env.__forms = {
+        { spellID = M.BATTLE, name = "Battle Stance" },
+        { spellID = M.DEFENSIVE, name = "Defensive Stance" },
+    }
+    env.__form = 1
+end
+
+--- Get on a mount (true) or off it (false), as the client tells addons.
+function M.mount(env, on)
+    env.__mounted = on
+    M.fire(env, "PLAYER_MOUNT_DISPLAY_CHANGED")
+end
+
 function M.fight(env, on)
     env.__inCombat = on
     M.fire(env, on and "PLAYER_REGEN_DISABLED" or "PLAYER_REGEN_ENABLED")

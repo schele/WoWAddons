@@ -26,6 +26,8 @@ stub.SLOT = {
     HANDS = 10,
     FINGER0 = 11,
     FINGER1 = 12,
+    TRINKET0 = 13,
+    TRINKET1 = 14,
     MAINHAND = 16,
     OFFHAND = 17,
     RANGED = 18,
@@ -71,6 +73,7 @@ function stub.newEnv()
 
         -- What a settings page does to its widgets, recorded for the tests.
         function frame:SetPoint(...) table.insert(self.points, { ... }) end
+        function frame:ClearAllPoints() self.points = {} end
         function frame:SetSize(width, height) self.width, self.height = width, height end
         function frame:SetWidth(width) self.width = width end
         function frame:SetJustifyH(value) self.justifyH = value end
@@ -728,6 +731,10 @@ function stub.addGear(env)
     end
     env.UnitChannelInfo = function() return nil end
     env.UnitIsDeadOrGhost = function(unit) return unit == "player" and env.__dead end
+    -- On a mount. Forever's client has IsMounted (RestrictedEnvironment.lua)
+    -- and fires PLAYER_MOUNT_DISPLAY_CHANGED (UnitDocumentation.lua).
+    env.__mounted = false
+    env.IsMounted = function() return env.__mounted end
 
     -- The stance bar.
     env.GetNumShapeshiftForms = function() return #env.__forms end

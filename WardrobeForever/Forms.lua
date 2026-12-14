@@ -20,6 +20,12 @@ local addonName, ns = ...
 --
 -- Items are known by GUID, so two of the same ring are told apart and an
 -- item is found again wherever it has moved to in the bags.
+--
+-- A mount can have a set too (Carrot on a Stick, boots with Mithril Spurs).
+-- On a mount, its set goes on over the form's: a warrior keeps the stance's
+-- weapon and gets the riding trinket. Getting on or off asks for the gear
+-- the way a shift does. Knocked off in a fight, the normal gear waits for
+-- the fight to end like everything else.
 
 if not (C_EquipmentSet and C_EquipmentSet.GetItemLocations and GetShapeshiftFormInfo
     and C_Item and C_Item.GetItemGUID and C_Item.GetItemLocation and ItemLocation
@@ -29,6 +35,11 @@ end
 
 local Forms = {}
 ns.Forms = Forms
+
+-- Where the Mounted choice is kept in the forms' choices, beside their spell
+-- IDs. It has no stance bar index, so tidy() never moves it, and a deleted
+-- set is pruned from it like from any form's.
+Forms.MOUNTED = "mounted"
 
 local FIRST_SLOT, LAST_SLOT = 1, 19
 -- A two-hander in the main hand takes the off hand's item off, so changing
@@ -95,6 +106,10 @@ end
 -- nothing can be worn until alive again).
 local function busy()
     return UnitCastingInfo("player") or UnitChannelInfo("player") or UnitIsDeadOrGhost("player")
+end
+
+local function onMount()
+    return IsMounted and IsMounted() and true or false
 end
 
 --- What a set wants worn: [slot] = item GUID, or false for a slot saved
@@ -233,6 +248,13 @@ local function tidy(prune)
         end
         db.forms[move.from] = nil
     end
+end
+
+--- A choice for `key` (a form's spell ID, or MOUNTED) whose set the game
+-- has not sent yet: at login it may not have.
+local function unsent(key)
+    local choice = key and db.forms[key]
+    return choice and not setsSeen and not C_EquipmentSet.GetEquipmentSetInfo(choice.set)
 end
 
 --- This character's forms and stances, in stance bar order.
@@ -423,13 +445,23 @@ function Forms.Update()
         clear(clicked)
         ask()
     end
-    local choice = form and db.forms[form]
-    if choice and not setsSeen and not C_EquipmentSet.GetEquipmentSetInfo(choice.set) then
-        return -- at login the game may not have sent the sets yet
+    local mounted = onMount()
+    if (db.mounted or false) ~= mounted then
+        db.mounted = mounted
+        clear(db.released)
+        ask()
+    end
+    if unsent(form) or (mounted and unsent(Forms.MOUNTED)) then
+        return
     end
 
     updating = true
     local set = setItems(form and Forms.GetSet(form))
+    if mounted then
+        for slot, item in pairs(setItems(Forms.GetSet(Forms.MOUNTED))) do
+            set[slot] = item
+        end
+    end
     noticeHandChanges(set)
     if asked then
         asked = wear(set)
@@ -480,6 +512,7 @@ local ASKS = { PLAYER_ENTERING_WORLD = true, PLAYER_REGEN_ENABLED = true }
 local FOR_THE_PLAYER = {
     UNIT_SPELLCAST_STOP = true, UNIT_SPELLCAST_INTERRUPTED = true,
     UNIT_SPELLCAST_SUCCEEDED = true, UNIT_SPELLCAST_CHANNEL_STOP = true,
+    UNIT_AURA = true,
 }
 
 local events = CreateFrame("Frame")
@@ -491,6 +524,9 @@ for _, event in ipairs({
     "UNIT_SPELLCAST_CHANNEL_STOP",
     -- A form learned or replaced (Dire Bear Form): the stance buttons follow.
     "UPDATE_SHAPESHIFT_FORMS", "SPELLS_CHANGED",
+    -- On or off a mount. The mount's aura says so too, in case Forever's
+    -- client does not fire the mount event for every way off (unproven).
+    "PLAYER_MOUNT_DISPLAY_CHANGED", "UNIT_AURA",
 }) do
     events:RegisterEvent(event)
 end
@@ -512,6 +548,10 @@ events:SetScript("OnEvent", function(self, event, arg1)
         return
     end
     if FOR_THE_PLAYER[event] and arg1 ~= "player" then
+        return
+    end
+    -- Auras change all through a fight: only a mount coming or going counts.
+    if event == "UNIT_AURA" and onMount() == (db and db.mounted or false) then
         return
     end
     if event == "PLAYER_ENTERING_WORLD" then
