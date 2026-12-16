@@ -129,6 +129,35 @@ function Spells.DispelTypes(spellName)
     return types
 end
 
+-- What a spell needs on its target before the game will cast it there, by
+-- the names of the buffs any one of which will do. Swiftmend consumes a
+-- Rejuvenation or a Regrowth, and with neither on someone it fails.
+--
+-- Anybody's copy counts here, another druid's as well as yours. That is
+-- vanilla's rule; Forever's has not been checked in game. Counting a copy
+-- the game would refuse lights a button that then fails, and leaving one
+-- out would darken a button that works: the second costs a healer a heal
+-- they had, which is the worse of the two, as with range.
+local NEEDS = {
+    ["Swiftmend"] = { "Rejuvenation", "Regrowth" },
+}
+
+--- The buffs `spellName` needs on its target, one of which will do, as a
+-- list of names: { "Rejuvenation", "Regrowth" }. Nil for a spell that needs
+-- nothing there. A fresh table each time, as with DispelTypes.
+function Spells.NeedsAura(spellName)
+    local names = NEEDS[spellName]
+    if not names then
+        return nil
+    end
+
+    local copy = {}
+    for index, name in ipairs(names) do
+        copy[index] = name
+    end
+    return copy
+end
+
 --- Whether a spell can be cast on `unit` at all, by its nature rather than by
 -- range or state: false only for a resurrection aimed at the player.
 function Spells.CastableOn(spellName, unit)
@@ -762,6 +791,53 @@ function Spells.HelpfulAuras(unit)
 
         return auras
     end, {})
+end
+
+--- Whether `unit` carries a helpful aura by any of `names`, whoever cast it:
+-- true, false, or nil when the client will not say.
+--
+-- Not HelpfulAuras, which answers "will not say" with an empty table, the
+-- same as "nothing there". Here the two must stay apart: false darkens a
+-- button and nil leaves it alone, and 1.60.1 refuses every aura read in
+-- combat, which is when Swiftmend is cast. That client has the game show
+-- the answer instead (AuraSlots); this is for a client without the game's
+-- container, which lets the buffs be read in combat too.
+function Spells.CarriesAny(unit, names)
+    if not unit or type(names) ~= "table" then
+        return nil
+    end
+
+    local wanted = {}
+    for _, name in ipairs(names) do
+        wanted[name] = true
+    end
+
+    return ns.Guarded(function()
+        for index = 1, AURA_LIMIT do
+            local name
+            if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
+                local data = C_UnitAuras.GetAuraDataByIndex(unit, index, AURA_FILTER)
+                if type(data) ~= "table" then
+                    return false
+                end
+                name = data.name
+            elseif UnitAura then
+                name = UnitAura(unit, index, AURA_FILTER)
+                if not name then
+                    return false
+                end
+            else
+                return nil
+            end
+
+            -- Inside the guard: a name the client keeps secret raises as a
+            -- table key, and that is "cannot tell", not "not there".
+            if wanted[name] then
+                return true
+            end
+        end
+        return false
+    end, nil)
 end
 
 --- Seconds left on one copy of a buff, or nil when it never runs out, has

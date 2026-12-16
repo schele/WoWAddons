@@ -772,3 +772,224 @@ describe("timers for a lower rank", function()
         assertTrue(ids[6756])
     end)
 end)
+
+describe("Swiftmend lit by the game while someone carries a Rejuvenation or Regrowth", function()
+    -- In combat 1.60.1 refuses ClickHeal every aura read, so whether a row's
+    -- person has a heal over time on them for Swiftmend to consume is the
+    -- game's to show. Its container shows a frame of ours over the icon
+    -- while one is there: a copy of the icon, added onto the darkened one.
+    local function withSwiftmend(e)
+        e.__spells["Swiftmend"] = true
+        e.__spellTextures["Swiftmend"] = 134914
+        e.__spellIDsByName["Rejuvenation"] = 774
+        e.__spellIDsByName["Regrowth"] = 8938
+    end
+
+    local function lit(row, index)
+        return row.auraLit and row.auraLit[index]
+    end
+
+    it("hangs a copy of the icon over a Swiftmend button, on the row's unit", function()
+        local ns, env = loggedIn(withSwiftmend)
+        local row = rowWith(ns, env, "party1", { "Rejuvenation", "Swiftmend" })
+        local copy = lit(row, 2)
+        local button = row.buttons[2]
+
+        assertTrue(copy ~= nil, "Swiftmend has a copy")
+        assertEqual("CustomAuraContainerTemplate", copy.container.template)
+        assertEqual("party1", copy.container.unit)
+        assertEqual(copy.holder, copy.container:GetParent())
+        assertEqual(button, copy.holder:GetParent(), "shows, hides and fades with the button")
+        assertEqual(button, copy.frame.allPointsTo, "exactly over the icon")
+        assertFalse(copy.frame.mouseEnabled, "a click goes through to the spell")
+    end)
+
+    it("shows it for anybody's Rejuvenation or Regrowth, every rank the player knows", function()
+        local ns, env = loggedIn(withSwiftmend)
+        local row = rowWith(ns, env, "party1", { "Swiftmend" })
+        local frame = lit(row, 1).frame
+
+        assertEqual("HELPFUL", frame.filterString)
+        assertTrue(frame.candidateFilters.includeSpellIDs[774], "Rejuvenation")
+        assertTrue(frame.candidateFilters.includeSpellIDs[8938], "Regrowth")
+        assertNil(frame.candidateFilters.isFromPlayerOrPlayerPet, "another druid's counts too")
+        assertTrue(frame.enabled)
+    end)
+
+    it("draws the copy so that, added onto the darkened icon, it is the plain icon again", function()
+        local ns, env = loggedIn(withSwiftmend)
+        local row = rowWith(ns, env, "party1", { "Swiftmend" })
+        local texture = lit(row, 1).texture
+        local icon = row.buttons[1].icon
+
+        assertEqual(134914, texture.texture)
+        assertEqual("ADD", texture.blendMode)
+        assertEqual(1, ns.Row.NEEDS_DIM + texture.alpha, "dark icon plus copy add up to one")
+        assertEqual(table.concat(icon.texCoord, " "), table.concat(texture.texCoord, " "), "the same crop")
+    end)
+
+    it("builds no copy for a button whose spell needs nothing on the target", function()
+        local ns, env = loggedIn(withSwiftmend)
+        local row = rowWith(ns, env, "party1", { "Rejuvenation", "Healing Touch" })
+
+        assertNil(lit(row, 1))
+        assertNil(lit(row, 2))
+    end)
+
+    it("darkens the icon and lets the game's copy show, without reading a buff itself, in combat", function()
+        local ns, env = loggedIn(withSwiftmend)
+        local row = rowWith(ns, env, "party1", { "Swiftmend" })
+        env.__setCombat(true)
+        env.C_UnitAuras.GetAuraDataByIndex = function()
+            error("Auras cannot be accessed when secret while tainted by 'ClickHeal'", 0)
+        end
+
+        local ok, err = pcall(ns.Row.Refresh, row)
+
+        assertTrue(ok, "must not raise in combat: " .. tostring(err))
+        assertEqual(ns.Row.NEEDS_DIM, row.buttons[1].icon.vertexColor[1], "dark until the game lights it")
+        assertEqual(1, lit(row, 1).holder:GetAlpha(), "the game's copy may show")
+    end)
+
+    it("hides the copy while Swiftmend cannot reach them, so the icon reads as out of range", function()
+        local ns, env = loggedIn(withSwiftmend)
+        local row = rowWith(ns, env, "party1", { "Swiftmend" })
+        env.__spellRanges["Swiftmend:party1"] = false
+
+        ns.Row.Refresh(row)
+
+        assertEqual(0, lit(row, 1).holder:GetAlpha())
+        assertTrue(row.buttons[1].icon.vertexColor[1] < 1)
+    end)
+
+    it("hides the copy while the player cannot pay, so the icon stays grey", function()
+        local ns, env = loggedIn(withSwiftmend)
+        local row = rowWith(ns, env, "party1", { "Swiftmend" })
+        env.__noMana["Swiftmend"] = true
+
+        ns.Row.Refresh(row)
+
+        assertEqual(0, lit(row, 1).holder:GetAlpha())
+        assertTrue(row.buttons[1].icon.desaturated)
+    end)
+
+    it("shows the copy again once Swiftmend is back in reach", function()
+        local ns, env = loggedIn(withSwiftmend)
+        local row = rowWith(ns, env, "party1", { "Swiftmend" })
+        env.__spellRanges["Swiftmend:party1"] = false
+        ns.Row.Refresh(row)
+
+        env.__spellRanges["Swiftmend:party1"] = true
+        ns.Row.Refresh(row)
+
+        assertEqual(1, lit(row, 1).holder:GetAlpha())
+        assertEqual(ns.Row.NEEDS_DIM, row.buttons[1].icon.vertexColor[1])
+    end)
+
+    it("keeps the cooldown sweep over the copy, and the copy over the icon", function()
+        local ns, env = loggedIn(withSwiftmend)
+        local row = rowWith(ns, env, "party1", { "Swiftmend" })
+        local button, frame = row.buttons[1], lit(row, 1).frame
+
+        assertTrue(frame:GetFrameLevel() > button:GetFrameLevel(), "over the icon")
+        assertTrue(button.cooldown:GetFrameLevel() > frame:GetFrameLevel(), "under the sweep")
+    end)
+
+    it("follows a change of spell, and leaves the new spell's icon alone", function()
+        local ns, env = loggedIn(withSwiftmend)
+        local row = rowWith(ns, env, "party1", { "Swiftmend" })
+
+        ns.Slots.Set(1, "Rejuvenation")
+        ns.Row.ApplySpells(row)
+        ns.Row.Refresh(row)
+
+        assertFalse(lit(row, 1).frame.enabled)
+        assertEqual(0, lit(row, 1).holder:GetAlpha())
+        assertEqual(1, row.buttons[1].icon.vertexColor[1])
+    end)
+
+    it("takes the new icon when Swiftmend moves to a button that had a copy", function()
+        local ns, env = loggedIn(withSwiftmend)
+        local row = rowWith(ns, env, "party1", { "Swiftmend" })
+        env.__spellTextures["Swiftmend"] = 236153
+
+        ns.Row.ApplySpells(row)
+
+        assertEqual(236153, lit(row, 1).texture.texture)
+    end)
+
+    it("widens the copy's match with a rank seen on a buff out of combat", function()
+        local ns, env = loggedIn(withSwiftmend)
+        local row = rowWith(ns, env, "party1", { "Swiftmend" })
+        env.__auras.party1 = { { name = "Rejuvenation", expirationTime = 1007, spellId = 25299, caster = "party2" } }
+
+        ns.Row.Refresh(row)
+
+        local ids = lit(row, 1).frame.candidateFilters.includeSpellIDs
+        assertTrue(ids[25299], "another druid's higher rank")
+        assertTrue(ids[774], "the spellbook's still")
+    end)
+
+    it("has the game re-read the row's unit for the copy too, after a roster change", function()
+        -- The same token can mean somebody else now, and a copy left showing
+        -- the last person's Rejuvenation lights Swiftmend on someone it fails on.
+        local ns, env = loggedIn(withSwiftmend)
+        local row = rowWith(ns, env, "party1", { "Swiftmend" })
+
+        ns.AuraSlots.Refresh(row)
+
+        assertEqual(1, lit(row, 1).container.refreshes)
+    end)
+
+    it("reads the buffs itself, as a client without the container does, when the game refuses the copy", function()
+        local ns, env = loggedIn(withSwiftmend)
+        local created = env.CreateFrame
+        env.CreateFrame = function(kind, name, parent, template)
+            local made = created(kind, name, parent, template)
+            if kind == "AuraContainer" then
+                local add = made.AddAuraSlot
+                function made:AddAuraSlot(key, filterString, options)
+                    if key == "lit" then
+                        error("refused", 0)
+                    end
+                    return add(self, key, filterString, options)
+                end
+            end
+            return made
+        end
+        local row = rowWith(ns, env, "party1", { "Swiftmend" })
+
+        assertNil(lit(row, 1))
+        ns.Row.Refresh(row)
+        assertTrue(row.buttons[1].icon.vertexColor[1] < 1, "nothing on them: dark")
+
+        env.__auras.party1 = { { name = "Rejuvenation", expirationTime = 1012 } }
+        ns.Row.Refresh(row)
+        assertEqual(1, row.buttons[1].icon.vertexColor[1], "a Rejuvenation: lit")
+    end)
+
+    it("puts away what it built when the game refuses the copy", function()
+        local ns, env = loggedIn(withSwiftmend)
+        local created = env.CreateFrame
+        local holders = {}
+        env.CreateFrame = function(kind, name, parent, template)
+            local made = created(kind, name, parent, template)
+            if kind == "AuraContainer" then
+                holders[#holders + 1] = parent
+                local add = made.AddAuraSlot
+                function made:AddAuraSlot(key, filterString, options)
+                    if key == "lit" then
+                        error("refused", 0)
+                    end
+                    return add(self, key, filterString, options)
+                end
+            end
+            return made
+        end
+        local row = rowWith(ns, env, "party1", { "Swiftmend" })
+
+        local holder = holders[#holders]
+        assertEqual(row.buttons[1], holder:GetParent(), "the last container made was the copy's")
+        assertFalse(holder:IsShown(), "and it is put away")
+    end)
+end)

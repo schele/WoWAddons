@@ -75,6 +75,14 @@ read. ClickHeal does not guess. Where it cannot tell, it leaves the icon lit,
 because being told a spell is out of reach when it is not costs you a cast you
 had.
 
+Swiftmend goes dark on anyone with no Rejuvenation or Regrowth on them, since
+there is nothing there for it to consume, and lights up the moment one lands.
+Another druid's counts as well as yours, as it did in the original game; that
+is not yet confirmed on WoW Forever. Like range, it only darkens the icon: the
+button still clicks. WoW Forever does not let addons read buffs in combat, so
+there the game itself lights the icon, through the same frames that draw the
+timers.
+
 Under each icon is how long your own copy of that spell has left on that
 person — 7 s of Rejuvenation ticking down on one party member, 38 m of Mark of
 the Wild on another. Blank means nobody has it on them, which is the signal to

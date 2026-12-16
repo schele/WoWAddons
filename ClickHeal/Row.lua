@@ -166,6 +166,20 @@ local RANGE_DIM = 0.4
 -- what tells this one apart from it.
 local NO_MANA_DIM = 0.4
 
+-- How far an icon darkens when its spell needs a buff on the target that is
+-- not there: Swiftmend with no Rejuvenation or Regrowth to consume. Range's
+-- depth, and plain dark like range, because it says the same "not on them,
+-- not now". Read by AuraSlots, whose copy of the icon is added onto one
+-- darkened by exactly this much and must add up to the plain icon.
+local NEEDS_DIM = RANGE_DIM
+Row.NEEDS_DIM = NEEDS_DIM
+
+-- The standard action-bar crop: default spell icons carry their own border
+-- baked in, and without trimming it every button looks wrong next to this
+-- one's. Read by AuraSlots too, whose copy of an icon must line up with it.
+local ICON_CROP = { 0.07, 0.93, 0.07, 0.93 }
+Row.ICON_CROP = ICON_CROP
+
 -- How far a timer greys when the buff under it is somebody else's cast. Far
 -- enough to read as the quieter of two numbers side by side, not so far that
 -- it stops being legible against a spell icon.
@@ -477,10 +491,7 @@ function Row.Create(unit, parent)
 
         button.icon = button:CreateTexture(nil, "ARTWORK")
         button.icon:SetAllPoints(button)
-        -- The standard action-bar crop: default spell icons carry their own
-        -- border baked in, and without trimming it every button looks wrong
-        -- next to this one's.
-        button.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+        button.icon:SetTexCoord(ICON_CROP[1], ICON_CROP[2], ICON_CROP[3], ICON_CROP[4])
         button.icon:Hide()
 
         -- A gold frame while the cursor is on the button. The action bar's
@@ -535,6 +546,13 @@ function Row.Create(unit, parent)
         )
         if created and cooldown then
             cooldown:SetAllPoints(button)
+            -- Two over the button rather than the one a child gets: the
+            -- level between is where AuraSlots lays its copy of a Swiftmend
+            -- icon, which the sweep has to darken like the icon under it.
+            -- Guarded, as the cover's level below is.
+            ns.Guarded(function()
+                cooldown:SetFrameLevel(button:GetFrameLevel() + 2)
+            end)
             button.cooldown = cooldown
         end
 
@@ -810,7 +828,10 @@ function Row.ApplySpells(row, ranks)
     -- A button that just took a new spell, or lost its spell, must not wear
     -- the old one's cover until the next refresh comes round: a cover left on
     -- a button that can now be cast would swallow a click it should not.
+    -- Likewise a Swiftmend copy left showing over a button that took another
+    -- spell.
     Row.RefreshMana(row)
+    Row.RefreshNeeds(row)
 end
 
 
@@ -963,10 +984,13 @@ function Row.RefreshRange(row)
         local button = row.buttons[index]
         local spell = button.spellName
 
+        -- Kept on the button for RefreshNeeds, which has to know.
+        button.outOfReach = false
         if spell then
             -- Compared against false rather than tested, because nil here
             -- means "cannot tell" and must not dim.
             if ns.Spells.InRange(spell, row.unit) == false then
+                button.outOfReach = true
                 button.icon:SetVertexColor(RANGE_DIM, RANGE_DIM, RANGE_DIM)
             else
                 button.icon:SetVertexColor(1, 1, 1)
@@ -998,6 +1022,8 @@ function Row.RefreshMana(row)
             short = ns.Spells.LacksMana(button:GetAttribute("spell")) == true
         end
 
+        -- Kept on the button for RefreshNeeds, as range is.
+        button.short = short
         button.icon:SetDesaturated(short)
         if short then
             button.icon:SetVertexColor(NO_MANA_DIM, NO_MANA_DIM, NO_MANA_DIM)
@@ -1007,6 +1033,44 @@ function Row.RefreshMana(row)
         -- a second rather than shown again.
         if button.blocker:IsShown() ~= short then
             button.blocker:SetShown(short)
+        end
+    end
+end
+
+--- Darken every button whose spell needs a buff on this row's person that is
+-- not there: Swiftmend, with no Rejuvenation or Regrowth on them to consume.
+--
+-- Only a button otherwise free to cast. Out of reach or short of mana, it
+-- already says so in its own way, and that is the more useful thing to say.
+--
+-- Where the game draws this row's buffs, it answers, because in combat 1.60.1
+-- refuses ClickHeal every aura read: the icon is darkened, and the game shows
+-- a copy of it over the top while one of those buffs is on them, which adds
+-- the colour back (AuraSlots). The copy may show only while the button is
+-- free; it would light an icon that is out of reach or grey. Elsewhere
+-- ClickHeal reads the buffs itself, and darkens only on a firm no.
+--
+-- Must run after RefreshRange and RefreshMana, whose answers it reads off the
+-- buttons and whose colours it paints over. Nothing here is secure, so it is
+-- safe mid-fight, like both of them.
+function Row.RefreshNeeds(row)
+    local auraSlots = ns.AuraSlots
+    for index = 1, ns.Slots.MAX do
+        local button = row.buttons[index]
+        local names = button.spellName and ns.Spells.NeedsAura(button.spellName)
+        local free = names ~= nil and not button.short and not button.outOfReach
+        local lit = names ~= nil and auraSlots ~= nil and auraSlots.Lights(row, index)
+
+        if free then
+            -- Compared against false rather than tested, because nil here
+            -- means "cannot tell" and must not dim.
+            if lit or ns.Spells.CarriesAny(row.unit, names) == false then
+                button.icon:SetVertexColor(NEEDS_DIM, NEEDS_DIM, NEEDS_DIM)
+            end
+        end
+
+        if auraSlots then
+            auraSlots.ShowLit(row, index, free and lit)
         end
     end
 end
@@ -1158,6 +1222,7 @@ function Row.Refresh(row)
 
     Row.RefreshRange(row)
     Row.RefreshMana(row)
+    Row.RefreshNeeds(row)
     Row.RefreshAuras(row)
 end
 

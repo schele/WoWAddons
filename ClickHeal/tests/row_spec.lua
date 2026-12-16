@@ -1411,6 +1411,102 @@ describe("a spell button the player cannot pay for", function()
     end)
 end)
 
+-- Without the game's aura container -- Classic Era, and this file, which
+-- loads no AuraSlots -- the row reads the buffs itself, which that client
+-- allows in combat too.
+describe("Swiftmend on someone with no Rejuvenation or Regrowth, read by ClickHeal", function()
+    local function armed(env, ns, spells)
+        env.__spells["Swiftmend"] = true
+        env.__spellTextures["Swiftmend"] = 134914
+        ns.db.bar.slots = #spells
+        for index, spell in ipairs(spells) do
+            ns.Slots.Set(index, spell)
+        end
+        local row = ns.Row.Create("party1", env.UIParent)
+        ns.Row.ApplySpells(row)
+        return row
+    end
+
+    it("dims the icon while there is nothing on them for it to consume", function()
+        local ns, env = loggedIn()
+        local row = armed(env, ns, { "Swiftmend" })
+        env.__auras.party1 = { { name = "Mark of the Wild", expirationTime = 2800 } }
+
+        ns.Row.Refresh(row)
+
+        local icon = row.buttons[1].icon
+        assertTrue(icon.vertexColor[1] < 1, "dark")
+        assertFalse(icon.desaturated, "but not grey: that is for mana")
+        assertFalse(row.buttons[1].blocker:IsShown(), "and still clickable")
+    end)
+
+    it("lights it while they carry a Rejuvenation", function()
+        local ns, env = loggedIn()
+        local row = armed(env, ns, { "Swiftmend" })
+        env.__auras.party1 = { { name = "Rejuvenation", expirationTime = 1012 } }
+
+        ns.Row.Refresh(row)
+
+        assertEqual(1, row.buttons[1].icon.vertexColor[1])
+    end)
+
+    it("lights it for a Regrowth, or another druid's copy", function()
+        local ns, env = loggedIn()
+        local row = armed(env, ns, { "Swiftmend" })
+        env.__auras.party1 = { { name = "Regrowth", expirationTime = 1012, caster = "party2" } }
+
+        ns.Row.Refresh(row)
+
+        assertEqual(1, row.buttons[1].icon.vertexColor[1])
+    end)
+
+    it("dims it again once the heal over time is gone", function()
+        local ns, env = loggedIn()
+        local row = armed(env, ns, { "Swiftmend" })
+        env.__auras.party1 = { { name = "Rejuvenation", expirationTime = 1012 } }
+        ns.Row.Refresh(row)
+
+        env.__auras.party1 = {}
+        ns.Row.Refresh(row)
+
+        assertTrue(row.buttons[1].icon.vertexColor[1] < 1)
+    end)
+
+    it("leaves the icon lit when the client will not let the buffs be read", function()
+        local ns, env = loggedIn()
+        local row = armed(env, ns, { "Swiftmend" })
+        env.C_UnitAuras.GetAuraDataByIndex = function()
+            error("Auras cannot be accessed when secret while tainted by 'ClickHeal'", 0)
+        end
+
+        local ok, err = pcall(ns.Row.Refresh, row)
+
+        assertTrue(ok, "must not raise: " .. tostring(err))
+        assertEqual(1, row.buttons[1].icon.vertexColor[1])
+    end)
+
+    it("dims only Swiftmend, not the spells beside it", function()
+        local ns, env = loggedIn()
+        local row = armed(env, ns, { "Rejuvenation", "Swiftmend" })
+
+        ns.Row.Refresh(row)
+
+        assertEqual(1, row.buttons[1].icon.vertexColor[1])
+        assertTrue(row.buttons[2].icon.vertexColor[1] < 1)
+    end)
+
+    it("is still grey, and covered, when the player cannot pay for it", function()
+        local ns, env = loggedIn()
+        local row = armed(env, ns, { "Swiftmend" })
+        env.__noMana["Swiftmend"] = true
+
+        ns.Row.Refresh(row)
+
+        assertTrue(row.buttons[1].icon.desaturated)
+        assertTrue(row.buttons[1].blocker:IsShown())
+    end)
+end)
+
 describe("the tooltip on a spell button", function()
     local function armed(env, ns, spells, unit)
         ns.db.bar.slots = #spells

@@ -32,6 +32,12 @@ local addonName, ns = ...
 -- spell removes: a Remove Curse button blinks while its row's person
 -- carries a curse. The game shows that slot and plays its blink, so it
 -- works in combat, when ClickHeal itself cannot see a single debuff.
+--
+-- A button whose spell needs a buff on its target -- Swiftmend, which
+-- consumes a Rejuvenation or a Regrowth -- gets one more container, its
+-- own, holding a copy of its icon that the game shows while one of those
+-- buffs is on the row's person. Row darkens the icon; the copy, added on
+-- top, brings it back to full colour. See Row.RefreshNeeds.
 
 local AuraSlots = {}
 ns.AuraSlots = AuraSlots
@@ -353,6 +359,137 @@ local function applyDispel(row, slot, spell)
     end)
 end
 
+-- The slot in a lit copy's container: one, since a single buff on them is
+-- enough to light the icon.
+local LIT_KEY = "lit"
+
+--- Every ID of every buff in `names`, as a filter's map, or nil when there
+-- are none: the slot is switched off then, rather than matching every buff.
+local function idsForAny(names)
+    local ids, any = {}, false
+    for _, name in ipairs(names or {}) do
+        for id in pairs(idsFor(name) or {}) do
+            ids[id] = true
+            any = true
+        end
+    end
+    return any and ids or nil
+end
+
+--- A copy of `button`'s icon that the game shows over it while the row's
+-- person carries a buff it is pointed at. Nil when the game refuses any
+-- step, with whatever was made put away.
+--
+-- The copy is added onto the icon (blend "ADD") at what Row darkens it
+-- by, NEEDS_DIM, taken from one: dark icon plus copy is the plain icon.
+-- Row's own gold hover frame stays visible through it for the same reason.
+-- It lies between the icon and the cooldown sweep, which Row raises two
+-- levels for this, so the sweep darkens it like the rest of the icon.
+--
+-- In a frame of ours, the holder, because the copy may show only while
+-- the button is otherwise free to cast, and that changes mid-fight: the
+-- game's own frames are closed to ClickHeal while auras are secret, but
+-- the holder's alpha is ours to set at any time. A child of the button,
+-- so it hides and fades with it, as a resurrection's does.
+local function addLit(row, button)
+    local lit = { alpha = 0 }
+    local made = {}
+
+    local built = pcall(function()
+        local holder = CreateFrame("Frame", nil, button)
+        made[#made + 1] = holder
+        holder:SetAllPoints(button)
+        holder:SetAlpha(0)
+        ns.Guarded(function()
+            holder:SetFrameLevel(button:GetFrameLevel() + 1)
+        end)
+
+        local container = CreateFrame("AuraContainer", nil, holder, "CustomAuraContainerTemplate")
+        made[#made + 1] = container
+        container:SetAllPoints(holder)
+        container:SetUnit(row.unit)
+        ns.Guarded(function()
+            container:SetFrameLevel(holder:GetFrameLevel())
+        end)
+
+        local function initializeFrame(frame)
+            pcall(frame.EnableMouse, frame, false)
+            frame:SetAllPoints(button)
+            frame:SetFrameLevel(container:GetFrameLevel())
+
+            local crop = ns.Row.ICON_CROP
+            local texture = frame:CreateTexture(nil, "ARTWORK")
+            texture:SetAllPoints(frame)
+            texture:SetTexCoord(crop[1], crop[2], crop[3], crop[4])
+            texture:SetBlendMode("ADD")
+            texture:SetAlpha(1 - ns.Row.NEEDS_DIM)
+            -- Here as well as in applyLit, while the frame is still open to
+            -- us: should the game refuse the later call, the copy keeps the
+            -- icon of the spell it was built for, rather than showing
+            -- nothing and leaving the button dark on someone it would heal.
+            texture:SetTexture(button.icon:GetTexture())
+            lit.texture = texture
+        end
+
+        -- Matches nothing, and switched off, until applyLit points it.
+        lit.frame = container:AddAuraSlot(LIT_KEY, "HELPFUL", {
+            candidateFilters = { includeSpellIDs = {} },
+            initializeFrame = initializeFrame,
+        })
+        container:SetAuraSlotEnabled(LIT_KEY, false)
+        if not lit.texture then
+            error("slot " .. LIT_KEY .. " was not set up", 0)
+        end
+
+        lit.holder, lit.container = holder, container
+    end)
+
+    if built then
+        return lit
+    end
+
+    for _, frame in ipairs(made) do
+        pcall(frame.Hide, frame)
+    end
+    return nil
+end
+
+--- Point button `index`'s copy at the buffs its spell needs, with the
+-- button's icon, or switch it off. Guarded, like the timers' filters: a
+-- refusal costs this button its copy, and Row then reads the buffs itself.
+local function applyLit(row, index)
+    local lit = row.auraLit[index]
+    lit.enabled = false
+
+    ns.Guarded(function()
+        local ids = idsForAny(lit.names)
+        if ids then
+            lit.container:SetAuraSlotCandidateFilters(LIT_KEY, { includeSpellIDs = ids })
+            lit.texture:SetTexture(row.buttons[index].icon:GetTexture())
+        end
+        lit.container:SetAuraSlotEnabled(LIT_KEY, ids ~= nil)
+        lit.enabled = ids ~= nil
+    end)
+end
+
+--- Give button `index` its copy if its spell needs a buff on the target,
+-- built the first time one does: no other spell needs one, and most rows
+-- never hold Swiftmend. A row the game has refused one is not asked again.
+local function setLit(row, index, spell)
+    local names = ns.Spells.NeedsAura(spell)
+    row.auraLit = row.auraLit or {}
+
+    if names and not row.auraLit[index] and not row.litRefused then
+        row.auraLit[index] = addLit(row, row.buttons[index])
+        row.litRefused = row.auraLit[index] == nil
+    end
+
+    if row.auraLit[index] then
+        row.auraLit[index].names = names
+        applyLit(row, index)
+    end
+end
+
 --- Give `row` a container on its unit for the dispel slots, and every
 -- button two containers of its own for its numbers. True if the game will
 -- draw this row's timers. False on a client without the container, or if
@@ -420,6 +557,12 @@ function AuraSlots.Refresh(row)
             end)
         end
     end
+
+    for _, lit in pairs(row.auraLit or {}) do
+        ns.Guarded(function()
+            lit.container:UpdateAllAuras()
+        end)
+    end
 end
 
 --- Point the numbers of button `index` at `spell`, or at nothing, and the
@@ -438,6 +581,36 @@ function AuraSlots.SetSpell(row, index, spell)
     if dispel then
         applyDispel(row, dispel, spell)
     end
+
+    -- Only where the game draws the timers: a client without the container
+    -- would refuse the copy too, and Row reads the buffs itself there.
+    if AuraSlots.Drawn(row) then
+        setLit(row, index, spell)
+    end
+end
+
+--- Whether the game lights button `index` of `row`: it has a copy, pointed
+-- at the buffs its spell needs. Row darkens the icon only then, or on its
+-- own read of the buffs.
+function AuraSlots.Lights(row, index)
+    local lit = row.auraLit and row.auraLit[index]
+    return lit ~= nil and lit.enabled == true
+end
+
+--- Let button `index`'s copy show while the game finds a buff for it, or
+-- keep it hidden whatever the game finds. Safe in combat: the holder is a
+-- frame of ours. Only on a change, as Row does with the mana cover.
+function AuraSlots.ShowLit(row, index, shown)
+    local lit = row.auraLit and row.auraLit[index]
+    local alpha = shown and 1 or 0
+    if not lit or lit.alpha == alpha then
+        return
+    end
+
+    ns.Guarded(function()
+        lit.holder:SetAlpha(alpha)
+        lit.alpha = alpha
+    end)
 end
 
 --- Take the ID of every rank the spellbook holds -- Spells.Ranks(), by
@@ -483,6 +656,16 @@ function AuraSlots.Learn(auras)
         for _, timers in ipairs(row.auraTimers) do
             if timers.spell and pending[timers.spell] then
                 applyFilters(timers)
+            end
+        end
+
+        -- A copy lit by another druid's Rejuvenation wants that rank's ID.
+        for index, lit in pairs(row.auraLit or {}) do
+            for _, name in ipairs(lit.names or {}) do
+                if pending[name] then
+                    applyLit(row, index)
+                    break
+                end
             end
         end
     end
