@@ -411,6 +411,78 @@ describe("knowing which debuffs a spell removes", function()
     end)
 end)
 
+describe("knowing which buffs a spell needs on its target", function()
+    it("names Rejuvenation and Regrowth for Swiftmend, which consumes one of them", function()
+        local ns = loggedIn()
+        local needs = ns.Spells.NeedsAura("Swiftmend")
+
+        table.sort(needs)
+        assertEqual("Regrowth Rejuvenation", table.concat(needs, " "))
+    end)
+
+    it("is nil for a spell that needs nothing there", function()
+        local ns = loggedIn()
+        assertNil(ns.Spells.NeedsAura("Rejuvenation"))
+        assertNil(ns.Spells.NeedsAura("Healing Touch"))
+        assertNil(ns.Spells.NeedsAura(nil))
+    end)
+
+    it("hands out a copy, so a caller cannot change what the next one is told", function()
+        local ns = loggedIn()
+        table.insert(ns.Spells.NeedsAura("Swiftmend"), "Lifebloom")
+
+        assertEqual(2, #ns.Spells.NeedsAura("Swiftmend"))
+    end)
+end)
+
+describe("asking whether someone carries one of a set of buffs", function()
+    local HOTS = { "Rejuvenation", "Regrowth" }
+
+    it("is true when one of them is on the unit", function()
+        local ns, env = loggedIn()
+        env.__auras.party1 = {
+            { name = "Mark of the Wild", expirationTime = 2800 },
+            { name = "Regrowth", expirationTime = 1012 },
+        }
+
+        assertEqual(true, ns.Spells.CarriesAny("party1", HOTS))
+    end)
+
+    it("counts another caster's copy, which Swiftmend can consume as well", function()
+        local ns, env = loggedIn()
+        env.__auras.party1 = { { name = "Rejuvenation", expirationTime = 1012, caster = "party2" } }
+
+        assertEqual(true, ns.Spells.CarriesAny("party1", HOTS))
+    end)
+
+    it("is false when the unit carries none of them", function()
+        local ns, env = loggedIn()
+        env.__auras.party1 = { { name = "Mark of the Wild", expirationTime = 2800 } }
+
+        assertEqual(false, ns.Spells.CarriesAny("party1", HOTS))
+    end)
+
+    it("is false for a unit with no buffs at all", function()
+        local ns = loggedIn()
+        assertEqual(false, ns.Spells.CarriesAny("party1", HOTS))
+    end)
+
+    it("is nil when the client will not let the buffs be read, as 1.60.1 does in combat", function()
+        local ns, env = loggedIn()
+        env.C_UnitAuras.GetAuraDataByIndex = function()
+            error("Auras cannot be accessed when secret while tainted by 'ClickHeal'", 0)
+        end
+
+        assertNil(ns.Spells.CarriesAny("party1", HOTS))
+    end)
+
+    it("is nil when there is nothing to ask about", function()
+        local ns = loggedIn()
+        assertNil(ns.Spells.CarriesAny(nil, HOTS))
+        assertNil(ns.Spells.CarriesAny("party1", nil))
+    end)
+end)
+
 describe("listing the spells a slot can be given", function()
     it("walks the spellbook until it runs out", function()
         local ns, env = loggedIn()
