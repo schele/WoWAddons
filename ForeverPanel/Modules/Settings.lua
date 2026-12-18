@@ -102,6 +102,20 @@ local function addSlider(setting, y, indent)
     }
 end
 
+--- A label alone, set where a key table's header goes, for the settings that
+-- name it as their parent to hang under.
+local function addHeading(setting, y, indent)
+    local header = content:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    header:SetPoint("TOPLEFT", indent, y)
+    header:SetText(setting.name)
+
+    return {
+        setting = setting,
+        widget = header,
+        Refresh = function() end,
+    }
+end
+
 --- A table of key/command pairs, each row a capture box and an edit box.
 -- The capture box takes the next combination pressed rather than having the
 -- player type WoW's binding syntax, where a typo just silently fails to bind.
@@ -494,6 +508,9 @@ local function ensureBuilt()
             elseif setting.type == "keytable" then
                 control = addKeyTable(setting, y, indent)
                 cursor[column] = y - control.height
+            elseif setting.type == "heading" then
+                control = addHeading(setting, y, indent)
+                cursor[column] = y - ROW_HEIGHT
             else
                 control = addCheckbox(setting, y, indent)
                 cursor[column] = y - ROW_HEIGHT

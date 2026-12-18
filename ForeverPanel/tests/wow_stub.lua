@@ -94,6 +94,14 @@ local function makeWidget(kind, parent)
         return self.shown
     end
 
+    -- On screen only when it and every frame above it are shown.
+    function widget:IsVisible()
+        if not self.shown then
+            return false
+        end
+        return self.parent == nil or self.parent:IsVisible()
+    end
+
     function widget:SetScript(name, fn)
         self.scripts[name] = fn
     end
@@ -457,6 +465,72 @@ local function addQuests(env, options)
 
     if options.questLog ~= false then
         stub.buildQuestLog(env)
+    end
+end
+
+-- The game's action bars by frame name, numbered as Forever's Options number
+-- them (Blizzard_SettingsDefinitions_Frame/ActionBars.lua, branch "forever").
+stub.BAR_FRAMES = {
+    "MainActionBar",
+    "MultiBarBottomLeft",
+    "MultiBarBottomRight",
+    "MultiBarRight",
+    "MultiBarLeft",
+    "MultiBar5",
+    "MultiBar6",
+    "MultiBar7",
+}
+
+--- Forever's stance bar and the buttons of its eight action bars, each
+-- with the Name font string the game writes a macro's name into.
+--
+-- The stance bar's buttons are secure, so the client refuses to move, show
+-- or hide the bar itself during a fight. Its OnShow, as the client runs it,
+-- fires whenever the bar comes on screen, a new parent included, and never
+-- while a hidden parent keeps it off screen. Blizzard's OnShow there
+-- (StanceBarMixin:OnShow, Update, UpdateGridLayout) lays out the whole
+-- bottom stack through Edit Mode's SetPoint wrappers: env.__barLayouts
+-- counts each time it runs.
+function stub.addBars(env)
+    local stance = makeWidget("Frame", env.UIParent)
+    stance.frameName = "StanceBar"
+    stance.actionButtons = {}
+    for index = 1, 4 do
+        stance.actionButtons[index] = makeWidget("CheckButton", stance)
+    end
+
+    local function change(self, method, apply)
+        if env.__inCombat then
+            error(method .. " on a protected frame: blocked in combat", 3)
+        end
+        local before = self:IsVisible()
+        apply()
+        local after = self:IsVisible()
+        local handler = before ~= after and self.scripts[after and "OnShow" or "OnHide"]
+        if handler then
+            handler(self)
+        end
+    end
+    function stance:Show() change(self, "Show", function() self.shown = true end) end
+    function stance:Hide() change(self, "Hide", function() self.shown = false end) end
+    function stance:SetParent(parent) change(self, "SetParent", function() self.parent = parent end) end
+
+    env.__barLayouts = 0
+    stance:SetScript("OnShow", function()
+        env.__barLayouts = env.__barLayouts + 1
+    end)
+    env.StanceBar = stance
+
+    for _, name in ipairs(stub.BAR_FRAMES) do
+        local bar = env[name] or makeWidget("Frame", env.UIParent)
+        bar.frameName = name
+        bar.actionButtons = {}
+        for index = 1, 12 do
+            local button = makeWidget("CheckButton", bar)
+            button.Name = makeWidget("FontString", button)
+            bar.actionButtons[index] = button
+        end
+        env[name] = bar
     end
 end
 
@@ -933,6 +1007,7 @@ function stub.newEnv(options)
 
     if options.client ~= "classic" then
         addQuests(env, options)
+        stub.addBars(env)
     end
 
     -- Test helper: simulate the render pass that makes text measurable.

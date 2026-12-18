@@ -14,6 +14,8 @@ M.FILES = {
     "Modules/Portrait.lua",
     "Modules/ChatBox.lua",
     "Modules/ActionBars.lua",
+    "Modules/StanceBar.lua",
+    "Modules/MacroNames.lua",
     "Modules/ChatKeys.lua",
     "Modules/Quests.lua",
     "Modules/Settings.lua",

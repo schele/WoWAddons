@@ -269,8 +269,8 @@ describe("the settings panel", function()
         local ns, env = loggedIn()
 
         -- Left: the bar, then the extras. Right: the chat keys, the layout
-        -- options, then the quest options.
-        assertEqual(3, #ns.Settings.dividers, "one above each group after a column's first")
+        -- options, the macro names, then the quest options.
+        assertEqual(4, #ns.Settings.dividers, "one above each group after a column's first")
     end)
 
     it("puts the portrait, chat box and action bar options in the right column, under the chat keys", function()

@@ -58,6 +58,55 @@ The backpack's first slot goes in the top-left corner, each bag follows in
 order, and any gap goes at the bottom right by the money. Separate bags and
 the gamepad layout are left alone.
 
+### Stance bar and macro names
+
+On WoW Forever, saved for each character on its own, so a warrior alt keeps
+its stances:
+
+- **Hide the stance bar** (off), with the other tweaks. The game has no
+  switch for it. Ticked in a fight, it waits for the fight to end and says
+  so in chat. Turned off, the bar comes back when you `/reload` (see
+  below). Your stance key bindings still work with it hidden: they cast
+  the form without the bar. WardrobeForever's weapon swap rides on the
+  stance bar's buttons, so it goes with them; a macro of your own can swap
+  weapons with `/equipslot`.
+- **Hide macro names on:** a box for each of Action Bar 1 to 8 in the right
+  column, numbered as the game's Options number them (1 is the main bar). A
+  ticked bar shows its macros' icons without the name across them, at once,
+  even in a fight.
+
+To keep your forms, put them, or macros like a "Cat" one, on one of the
+game's action bars (Options, Action Bars), then place and size that bar in
+Edit Mode: 6 to 12 buttons, 50% to 200%. Empty slots stay invisible, so four
+forms look like a four-button bar.
+
+The game shows the stance bar again on every form change, so ForeverPanel
+parents it to a hidden frame of its own rather than hiding it, out of
+combat only, and never through Edit Mode. It never puts the bar back on
+screen while the game is showing it: the bar's own show code lays out every
+bar along the bottom through Edit Mode, and run from an addon that can make
+the main bar vanish in combat (WoWUIBugs #888). So it waits for a
+`/reload`, when the game puts the bar back itself, unless the game has the
+bar hidden at that moment. The game rewrites a macro's name whenever the
+button changes, so the name is faded to nothing rather than cleared.
+
+The game stacks the bars along the bottom by whether each is shown, not
+whether it can be seen, so a stance bar left in its default place keeps its
+room: bars stacked above it (the pet bar, the flight path's leave button)
+do not move down into the empty spot. Moving the stance bar off its default
+place in Edit Mode before hiding it avoids the gap.
+
+Not yet confirmed in the game:
+
+- The stance bar stays hidden through form changes, a fight, a reload and
+  opening Edit Mode.
+- The main bar and the other bars still work in combat with it hidden.
+- Stance key bindings still work with it hidden (the game's bindings call
+  the bar's `Select`, which casts the form either way).
+- The gap above, as the game's code says it should be.
+- A macro's name stays hidden after dragging a new macro onto the button
+  and after a reload.
+
 ### Quests
 
 On WoW Forever the settings panel has a group for quest tracking, under the
@@ -206,7 +255,14 @@ ns.RegisterSetting({
 Registering a setting with no matching `AddDefaults` entry is an error, since it
 would render a control that silently does nothing. A value the game keeps, such
 as a console variable, brings its own `get` and `set` instead of a default, and
-is read and written there rather than copied into `ForeverPanelDB`.
+is read and written there rather than copied into `ForeverPanelDB`. So does a
+value saved for each character on its own: register its default with
+`ns.AddCharDefaults` and read and write it in `ns.charDb`
+(`ForeverPanelCharDB`), as `Modules/StanceBar.lua` does.
+
+A `heading` setting is a label alone, with no value: settings that name it as
+their `parent` ("store.key") hang indented under it, as the action bars do
+under "Hide macro names on:".
 
 Every module also gets a `Show <name>` checkbox on the panel automatically, so
 you do not declare that one yourself.

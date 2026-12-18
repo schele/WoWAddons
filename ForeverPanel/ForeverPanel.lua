@@ -34,14 +34,24 @@ function ns.AddDefaults(extra)
     applyDefaults(defaults, extra)
 end
 
+-- What is saved for each character on its own (ForeverPanelCharDB, in
+-- ns.charDb) rather than for the account: things that only make sense for
+-- one class or one set of action bars.
+local charDefaults = {}
+
+function ns.AddCharDefaults(extra)
+    applyDefaults(charDefaults, extra)
+end
+
 -- Settings registry. A module declares the config it owns, the same way it
 -- contributes defaults and slash commands, and Settings.lua renders whatever
 -- has been declared. Adding a module therefore needs no edit to Settings.lua.
 local settings = {}
 ns.settings = settings
 
--- What Settings.lua knows how to render.
-local SETTING_TYPES = { checkbox = true, slider = true, keytable = true }
+-- What Settings.lua knows how to render. A heading is a label alone, for
+-- the settings that name it as their parent to hang under.
+local SETTING_TYPES = { checkbox = true, slider = true, keytable = true, heading = true }
 
 --- Declare a configurable value.
 -- store/key address it inside the database (ns.db[store][key]); type is
@@ -60,11 +70,17 @@ function ns.RegisterSetting(definition)
         "unknown setting type: " .. tostring(definition.type)
     )
 
-    if definition.get or definition.set then
-        -- A value the game keeps (a console variable) is read and written
-        -- where it lives, through the setting's own get and set, and has no
-        -- default here. One without the other would show one value and write
-        -- another.
+    if definition.type == "heading" then
+        -- Nothing to read or write: it only labels what hangs under it.
+        assert(
+            not (definition.get or definition.set or definition.onChange),
+            string.format("heading %s.%s holds no value", store, key)
+        )
+    elseif definition.get or definition.set then
+        -- A value the game keeps (a console variable), or one saved for the
+        -- character in ns.charDb, is read and written where it lives, through
+        -- the setting's own get and set, and has no default here. One without
+        -- the other would show one value and write another.
         assert(
             type(definition.get) == "function" and type(definition.set) == "function",
             string.format("%s.%s needs both get and set", store, key)
@@ -127,6 +143,12 @@ local function ensureDatabase()
 
     applyDefaults(ForeverPanelDB, defaults)
     ns.db = ForeverPanelDB
+
+    if type(ForeverPanelCharDB) ~= "table" then
+        ForeverPanelCharDB = {}
+    end
+    applyDefaults(ForeverPanelCharDB, charDefaults)
+    ns.charDb = ForeverPanelCharDB
 end
 
 ns.ensureDatabase = ensureDatabase
