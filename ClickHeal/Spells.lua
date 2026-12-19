@@ -98,6 +98,21 @@ function Spells.IsResurrection(spellName)
     return RESURRECTIONS[spellName] == true
 end
 
+-- Spells that go on the caster whoever is targeted: a button for one on a
+-- party member's row would cast it on you, and only look as if it did
+-- something for them. A mage keeps an armor up, and its timer on your own
+-- row shows when to cast it again.
+local SELF_ONLY = {
+    ["Frost Armor"] = true,
+    ["Ice Armor"] = true,
+    ["Mage Armor"] = true,
+}
+
+--- Whether a spell can only be cast on yourself.
+function Spells.IsSelfOnly(spellName)
+    return SELF_ONLY[spellName] == true
+end
+
 -- What each cure removes, by the dispel type the game gives a debuff. The
 -- names are the game's own ("Curse", not "curse"): the aura container
 -- matches them against the debuff, and a misspelling would match nothing.
@@ -159,9 +174,13 @@ function Spells.NeedsAura(spellName)
 end
 
 --- Whether a spell can be cast on `unit` at all, by its nature rather than by
--- range or state: false only for a resurrection aimed at the player.
+-- range or state: false for a resurrection aimed at the player, and for a
+-- spell only for yourself aimed at anyone else.
 function Spells.CastableOn(spellName, unit)
-    return not (unit == "player" and Spells.IsResurrection(spellName))
+    if unit == "player" then
+        return not Spells.IsResurrection(spellName)
+    end
+    return not Spells.IsSelfOnly(spellName)
 end
 
 --- Whether this client knows the spell by name, through whichever API it
@@ -526,6 +545,8 @@ local CLASS_SPELLS = {
     MAGE = {
         "Arcane Intellect", "Arcane Brilliance", "Dampen Magic",
         "Amplify Magic", "Remove Lesser Curse", "Slow Fall",
+        -- On your own row only (SELF_ONLY, above).
+        "Frost Armor", "Ice Armor", "Mage Armor",
     },
     WARLOCK = {
         "Unending Breath", "Detect Invisibility", "Soulstone Resurrection",

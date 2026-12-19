@@ -37,10 +37,16 @@ A slot holds any spell you can cast on a friendly unit, so a dispel is not a
 special case: Remove Curse, Cleanse and Abolish Poison go in a slot exactly
 like Regrowth does. So do buffs — Thorns, Mark of the Wild. Every row shows
 the same slots, so slot 3 is the same spell whether it is on your own row or
-party member 2's — only who it is cast on changes. The one exception is a
-resurrection (Rebirth, Revive, Resurrection, Redemption, Ancestral Spirit): it
-cannot target you, so your own row leaves a gap where it would be, and the
-buttons after it stay in their usual columns.
+party member 2's — only who it is cast on changes. There are two exceptions,
+and in both the buttons after the missing one close up:
+
+- A resurrection (Rebirth, Revive, Resurrection, Redemption, Ancestral
+  Spirit) cannot target you, so it is left off your own row.
+- A spell that only ever goes on you, like a mage's Frost Armor, Ice Armor
+  and Mage Armor, is on your own row only. On a party member's row it would
+  still land on you. Your own row shows its timer, so you can see when to
+  cast it again. With **Show my own icons** off it shows nowhere, and picking
+  one says so.
 
 A whole row fades when the person is offline, because every spell on it is
 useless at once. When they are dead, everything fades but the resurrection,
@@ -270,7 +276,7 @@ on the account.
 | Sit beside the party frames | On by default. Hangs the icons off Blizzard's unit frames. Turn it off for the addon's own draggable bar. Falls back to the bar by itself if your UI has no party frames |
 | Distance from the frame | How far right of the unit frame the icons sit. Negative puts them on the left |
 | Height against the frame | How far above the middle of the unit frame the icons sit. Negative puts them below |
-| Show my own icons | Off by default. Turn it on to get a row beside your own frame as well as the party's |
+| Show my own icons | On by default. Turn it off to keep the party's icons and drop the row beside your own frame. A spell only for yourself, like Frost Armor, shows on that row and nowhere else |
 | Put my row at the bottom | Whether you sit above the party or below it. Only affects the bar — attached, the unit frames decide the order |
 | Spells | Saved for this character. One row per slot. Type a spell's name, or assign it from a row's button instead — drag a spell onto one, or click it up in the spellbook and click the button (see "Icons, and assigning spells" above) |
 | Lock the frame | Stops the bar being dragged by accident. Only affects the bar |

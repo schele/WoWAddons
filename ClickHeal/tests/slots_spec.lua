@@ -71,6 +71,31 @@ describe("setting a spell", function()
         assertMatch("Tranquility", message, "but said so")
     end)
 
+    it("says a spell you cast on yourself needs your own row, when that row is off", function()
+        -- Frost Armor goes on your own row only. With that row switched
+        -- off, it would go nowhere, and the slot would seem not to work.
+        local ns, env = helpers.loadAddon({ "ClickHeal.lua", "Anchors.lua", "Spells.lua", "Slots.lua", "Row.lua" })
+        helpers.login(ns, env)
+        env.__spells["Frost Armor"] = true
+        ns.db.bar.showSelf = false
+
+        local ok, message = ns.Slots.Set(1, "Frost Armor")
+
+        assertTrue(ok, "stored anyway")
+        assertEqual("Frost Armor", ns.Slots.Spell(1))
+        assertMatch("Show my own icons", message, "and says where to turn it on")
+    end)
+
+    it("says nothing of your own row while it shows", function()
+        local ns, env = helpers.loadAddon({ "ClickHeal.lua", "Anchors.lua", "Spells.lua", "Slots.lua", "Row.lua" })
+        helpers.login(ns, env)
+        env.__spells["Frost Armor"] = true
+
+        local _, message = ns.Slots.Set(1, "Frost Armor")
+
+        assertNil(message)
+    end)
+
     it("trims surrounding space", function()
         local ns = loggedIn()
         ns.Slots.Set(1, "  Regrowth  ")

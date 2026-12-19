@@ -233,6 +233,35 @@ describe("applying spells", function()
         )
     end)
 
+    it("puts Frost Armor on your own row only, with no gap on the party's", function()
+        -- Frost Armor goes on the caster whichever row is clicked, so on a
+        -- party member's row it would only look like it does something for
+        -- them.
+        local ns, env = loggedIn()
+        env.units.player.class = "MAGE"
+        env.__spells["Arcane Intellect"] = true
+        env.__spells["Frost Armor"] = true
+        ns.charDb.slots = 3
+        ns.Slots.Set(1, "Arcane Intellect")
+        ns.Slots.Set(2, "Frost Armor")
+        ns.Slots.Set(3, "Remove Curse")
+        local theirs = ns.Row.Create("party1", env.UIParent)
+        local mine = ns.Row.Create("player", env.UIParent)
+
+        ns.Row.ApplySpells(theirs)
+        ns.Row.ApplySpells(mine)
+
+        assertFalse(theirs.buttons[2]:IsShown(), "not on the party's row")
+        assertNil(helpers.attrs(theirs.buttons[2]).spell, "and not castable there")
+        local _, firstX = theirs.buttons[1]:GetPoint()
+        local _, thirdX = theirs.buttons[3]:GetPoint()
+        assertEqual(theirs.buttons[1]:GetWidth() + ns.Row.BUTTON_GAP, thirdX - firstX,
+            "slot 3 must sit where slot 2 would have been")
+
+        assertTrue(mine.buttons[2]:IsShown(), "on your own")
+        assertEqual("Frost Armor", helpers.attrs(mine.buttons[2]).spell)
+    end)
+
     it("leaves a resurrection off your own row, with no gap where it was", function()
         -- Rebirth and Revive cannot target the caster, so on your own row
         -- Remove Curse moves up next to Regrowth.

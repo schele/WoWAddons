@@ -515,6 +515,22 @@ describe("listing the spells a slot can be given", function()
         assertEqual("Wild Growth", known[4])
     end)
 
+    it("offers a mage the armors, Frost Armor and the two that follow it", function()
+        -- Reported 2026-12-19: Frost Armor was missing. Ice Armor takes
+        -- over from it at 30 in vanilla, and Mage Armor is the other choice.
+        local ns, env = loggedIn()
+        env.units.player.class = "MAGE"
+        env.__learnSpells({ "Frost Armor", "Arcane Intellect", "Ice Armor", "Mage Armor" })
+
+        local known = ns.Spells.Pickable()
+
+        assertEqual(4, #known)
+        assertEqual("Arcane Intellect", known[1])
+        assertEqual("Frost Armor", known[2])
+        assertEqual("Ice Armor", known[3])
+        assertEqual("Mage Armor", known[4])
+    end)
+
     it("sorts them, since a spellbook is in no order worth showing", function()
         local ns, env = loggedIn()
         env.__learnSpells({ "Rejuvenation", "Healing Touch", "Mark of the Wild" })

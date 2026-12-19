@@ -103,6 +103,14 @@ function Slots.Set(index, spellName)
         )
     end
 
+    -- A spell only for yourself goes on your own row and no other, so with
+    -- that row off the slot would seem to do nothing.
+    if ns.Spells.IsSelfOnly(spellName) and ns.Row and ns.Row.Suppressed("player") then
+        return true, string.format(
+            "%s goes on your own row only. Tick Show my own icons to see it.", spellName
+        )
+    end
+
     return true
 end
 
