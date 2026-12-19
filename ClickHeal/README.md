@@ -258,9 +258,13 @@ the two offsets in Settings nudge them from there.
 
 ## Settings
 
+Each character keeps its own spells and its own number of buttons. Everything
+else here, from icon size to the minimap button, is shared by every character
+on the account.
+
 | Setting | Does |
 |---|---|
-| Buttons per player | How many slots each row shows, 1 to 15, six by default |
+| Buttons per player | How many slots each row shows, 1 to 15, six by default. Saved for this character |
 | Icon size | How big each spell icon is, 12 to 48. Blizzard's own action buttons are 36; these default to 24 because five rows of them sit beside five unit frames |
 | Show spell tooltips | On by default. Hovering a spell button shows the game's own tooltip for it: rank, mana cost, range and cast time. Dimmed buttons show it too |
 | Sit beside the party frames | On by default. Hangs the icons off Blizzard's unit frames. Turn it off for the addon's own draggable bar. Falls back to the bar by itself if your UI has no party frames |
@@ -268,7 +272,7 @@ the two offsets in Settings nudge them from there.
 | Height against the frame | How far above the middle of the unit frame the icons sit. Negative puts them below |
 | Show my own icons | Off by default. Turn it on to get a row beside your own frame as well as the party's |
 | Put my row at the bottom | Whether you sit above the party or below it. Only affects the bar — attached, the unit frames decide the order |
-| Spells | One row per slot. Type a spell's name, or assign it from a row's button instead — drag a spell onto one, or click it up in the spellbook and click the button (see "Icons, and assigning spells" above) |
+| Spells | Saved for this character. One row per slot. Type a spell's name, or assign it from a row's button instead — drag a spell onto one, or click it up in the spellbook and click the button (see "Icons, and assigning spells" above) |
 | Lock the frame | Stops the bar being dragged by accident. Only affects the bar |
 | Hide the party's icons in a raid | Off by default. Takes the party's rows off the screen while you are in a raid and puts them back when the group is a party again; your own row stays. The game does the hiding, so it happens mid-fight too |
 | Show my mana in Bear and Cat Form | On by default. A mana bar under your rage or energy bar, as wide as it, whenever that bar shows something other than mana, so you can see whether you can shift out and heal. Hidden in caster form, where Blizzard's own bar already shows mana |
@@ -283,6 +287,15 @@ would to change a seeded slot. A slot you deliberately empty afterward stays
 empty; it is seeded once, not refilled at every login. A spell added to a
 starting set later, like Revive, is given once to setups seeded before it, in
 the first empty slot.
+
+Up to 0.4.2 the spells and the number of buttons were shared by the whole
+account, so emptying a slot on an alt emptied it on your main too. Since then
+each character has its own. The first time a character logs in after updating,
+it starts from that shared list if it knows at least one spell on it.
+Otherwise it gets its own class's starting set. The shared list itself is left
+alone for characters that have not logged in yet. Whether the game always
+knows a character's spells by the time it logs in, which this check depends
+on, is not yet confirmed on WoW Forever.
 
 ## Party only
 

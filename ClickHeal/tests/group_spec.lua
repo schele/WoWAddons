@@ -144,7 +144,7 @@ describe("layout", function()
 
     it("narrows the anchor when a slot stops showing a button", function()
         local ns = loggedIn()
-        ns.db.bar.slots = 2
+        ns.charDb.slots = 2
         ns.Slots.Set(1, "Rejuvenation")
         ns.Slots.Set(2, "Regrowth")
         ns.Group.ApplyAll()
@@ -462,7 +462,7 @@ describe("keeping the rows current", function()
         -- changes shape on levelling up. Without this the slot would sit
         -- empty until the next roster change or reload.
         local ns, env = loggedIn()
-        ns.db.bar.slots = 1
+        ns.charDb.slots = 1
         ns.Slots.Set(1, "Tranquility")
         ns.Group.ApplyAll()
         assertFalse(helpers.rowFor(ns, "player").buttons[1]:IsShown())
@@ -988,7 +988,7 @@ describe("a party member levelling up", function()
         env.__learnRank(2, "Mark of the Wild", 5232, 10)
         env.__learnRank(3, "Mark of the Wild", 6756, 20)
         env.units.party1.level = 5
-        ns.db.bar.slots = 1
+        ns.charDb.slots = 1
         ns.Slots.Set(1, "Mark of the Wild")
         ns.Group.ApplyAll()
     end

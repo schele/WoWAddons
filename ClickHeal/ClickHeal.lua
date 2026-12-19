@@ -30,6 +30,15 @@ function ns.AddDefaults(extra)
     applyDefaults(defaults, extra)
 end
 
+-- What each character keeps for itself (ClickHealCharDB, in ns.charDb) rather
+-- than sharing with the account: its spells, which belong to one class and
+-- one level. A setting reaches these through the store "char".
+local charDefaults = {}
+
+function ns.AddCharDefaults(extra)
+    applyDefaults(charDefaults, extra)
+end
+
 function ns.Print(message)
     print(string.format("%s %s", ns.PREFIX, message))
 end
@@ -91,22 +100,34 @@ function ns.RegisterSetting(definition)
 
     -- A setting with no default reads nil and writes somewhere nothing else
     -- looks, which shows up as a control that silently does nothing.
-    assert(
-        type(defaults[store]) == "table" and defaults[store][key] ~= nil,
-        string.format("no default registered for %s.%s", store, key)
-    )
+    local registered
+    if store == "char" then
+        registered = charDefaults[key] ~= nil
+    else
+        registered = type(defaults[store]) == "table" and defaults[store][key] ~= nil
+    end
+    assert(registered, string.format("no default registered for %s.%s", store, key))
 
     table.insert(settings, definition)
     return definition
 end
 
+-- The table a setting's store names: this character's for "char", one of
+-- the account's otherwise.
+local function storeOf(setting)
+    if setting.store == "char" then
+        return ns.charDb
+    end
+    return ns.db and ns.db[setting.store]
+end
+
 function ns.SettingValue(setting)
-    local store = ns.db and ns.db[setting.store]
+    local store = storeOf(setting)
     return store and store[setting.key]
 end
 
 function ns.SetSettingValue(setting, value)
-    local store = ns.db and ns.db[setting.store]
+    local store = storeOf(setting)
     if not store or store[setting.key] == value then
         return
     end
@@ -124,6 +145,13 @@ local function ensureDatabase()
 
     applyDefaults(ClickHealDB, defaults)
     ns.db = ClickHealDB
+
+    if type(ClickHealCharDB) ~= "table" then
+        ClickHealCharDB = {}
+    end
+
+    applyDefaults(ClickHealCharDB, charDefaults)
+    ns.charDb = ClickHealCharDB
 end
 
 ns.ensureDatabase = ensureDatabase

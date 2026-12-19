@@ -6,6 +6,7 @@
 ## Version: 0.4.2
 ## X-Wago-ID: mNwwYBNo
 ## SavedVariables: ClickHealDB
+## SavedVariablesPerCharacter: ClickHealCharDB
 
 ClickHeal.lua
 Anchors.lua
