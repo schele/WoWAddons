@@ -32,13 +32,13 @@ describe("the slot count", function()
 
     it("clamps above the maximum", function()
         local ns = loggedIn()
-        ns.db.bar.slots = 99
+        ns.charDb.slots = 99
         assertEqual(ns.Slots.MAX, ns.Slots.Count())
     end)
 
     it("clamps below one", function()
         local ns = loggedIn()
-        ns.db.bar.slots = 0
+        ns.charDb.slots = 0
         assertEqual(1, ns.Slots.Count())
     end)
 
@@ -111,7 +111,7 @@ describe("seeding", function()
         local ns = loggedIn()
         -- A configuration from before Revive: seeded, four spells, and no
         -- record of having been given it.
-        ns.db.seeded = true
+        ns.charDb.seeded = true
         for index, spell in ipairs({ "Rejuvenation", "Healing Touch", "Mark of the Wild", "Thorns" }) do
             ns.Slots.Set(index, spell)
         end
@@ -132,7 +132,7 @@ describe("seeding", function()
 
     it("does not slot Revive twice when the player already has it", function()
         local ns = loggedIn()
-        ns.db.seeded = true
+        ns.charDb.seeded = true
         ns.Slots.Set(2, "Revive")
 
         ns.Slots.Seed("DRUID")
@@ -173,18 +173,145 @@ describe("seeding", function()
 
         assertNil(ns.Slots.Spell(1))
     end)
+end)
 
-    it("does not burn the account-wide flag on a class with no seed, so a later class still gets one", function()
-        -- ClickHealDB is account-wide (## SavedVariables): a first login on
-        -- a Warrior must not permanently deny a Druid alt its own seed the
-        -- first time it logs in.
-        local ns = loggedIn()
-        ns.Slots.Seed("WARRIOR")
-        ns.Slots.Seed("DRUID")
+describe("each character's own list", function()
+    -- The game hands every character on the account the same ClickHealDB
+    -- (## SavedVariables) and each its own ClickHealCharDB
+    -- (## SavedVariablesPerCharacter). Passing one `account` table to two
+    -- logins is how a test stages a main and an alt.
+    local function character(account, options)
+        options = options or {}
+        local ns, env = helpers.loadAddon(FILES)
+        env.ClickHealDB = account
+        env.ClickHealCharDB = options.saved
+        if options.knows then
+            env.__spells = {}
+            for _, spell in ipairs(options.knows) do
+                env.__spells[spell] = true
+            end
+        end
+        helpers.login(ns, env)
+        ns.Slots.Seed(options.class or "DRUID")
+        return ns, env
+    end
 
-        assertEqual("Rejuvenation", ns.Slots.Spell(1))
-        assertEqual("Healing Touch", ns.Slots.Spell(2))
-        assertEqual("Mark of the Wild", ns.Slots.Spell(3))
+    local function setCount(ns, count)
+        for _, setting in ipairs(ns.settings) do
+            if setting.key == "slots" then
+                ns.SetSettingValue(setting, count)
+            end
+        end
+    end
+
+    -- What a player who used ClickHeal before lists were per character has
+    -- saved: one list for the whole account, the main's or whoever last
+    -- changed it.
+    local function sharedBefore()
+        return {
+            bar = {
+                spells = { [4] = "Thorns", [5] = "Mark of the Wild", [6] = "Remove Curse" },
+                slots = 14,
+            },
+            seeded = true,
+            seedAdded = { Revive = true },
+        }
+    end
+
+    it("an alt emptying a slot leaves the main's spell in it", function()
+        -- Reported 2026-12-19: removing spells on an alt removed them on the
+        -- main as well.
+        local account = {}
+        local main = character(account)
+        local alt = character(account)
+
+        alt.Slots.Set(1, "")
+
+        assertEqual("Rejuvenation", main.Slots.Spell(1), "the main's")
+        assertNil(alt.Slots.Spell(1), "the alt's")
+    end)
+
+    it("an alt's spell goes on the alt's bar only", function()
+        local account = {}
+        local main = character(account)
+        local alt = character(account)
+
+        alt.Slots.Set(7, "Innervate")
+
+        assertNil(main.Slots.Spell(7))
+    end)
+
+    it("keeps the button count per character", function()
+        local account = {}
+        local main = character(account)
+        local alt = character(account)
+
+        setCount(main, 14)
+
+        assertEqual(14, main.Slots.Count())
+        assertEqual(alt.Slots.DEFAULT_COUNT, alt.Slots.Count())
+    end)
+
+    it("seeds a new alt even though the main was seeded", function()
+        local account = {}
+        character(account)
+        local alt = character(account, { class = "PRIEST", knows = { "Flash Heal" } })
+
+        assertEqual("Flash Heal", alt.Slots.Spell(1))
+    end)
+
+    it("starts from the list the account shared before, its count and its seeding", function()
+        local ns = character(sharedBefore())
+
+        assertNil(ns.Slots.Spell(1), "not seeded over")
+        assertEqual("Thorns", ns.Slots.Spell(4))
+        assertEqual("Remove Curse", ns.Slots.Spell(6))
+        assertEqual(14, ns.Slots.Count())
+        for index = 1, ns.Slots.MAX do
+            assertTrue(ns.Slots.Spell(index) ~= "Revive", "Revive was given out already")
+        end
+    end)
+
+    it("splits the list it shared before, so an alt's change stays the alt's", function()
+        local account = sharedBefore()
+        local main = character(account)
+        local alt = character(account)
+
+        alt.Slots.Set(4, "")
+        alt.Slots.Set(1, "Regrowth")
+
+        assertEqual("Thorns", main.Slots.Spell(4))
+        assertNil(main.Slots.Spell(1))
+    end)
+
+    it("leaves the list it shared before for characters yet to log in", function()
+        local account = sharedBefore()
+        local main = character(account)
+        main.Slots.Set(4, "")
+
+        local later = character(account)
+
+        assertEqual("Thorns", later.Slots.Spell(4))
+    end)
+
+    it("does not take a list made of another class's spells", function()
+        -- A Priest alt knows none of a Druid's spells, so a shared Druid list
+        -- is no starting point for it; its own class's set is.
+        local ns = character(sharedBefore(), { class = "PRIEST", knows = { "Flash Heal", "Renew" } })
+
+        assertEqual("Flash Heal", ns.Slots.Spell(1))
+        assertNil(ns.Slots.Spell(6), "not the Druid's Remove Curse")
+        assertEqual(ns.Slots.DEFAULT_COUNT, ns.Slots.Count())
+    end)
+
+    it("takes the shared list once, so a slot emptied afterwards stays empty", function()
+        local account = sharedBefore()
+        local ns, env = character(account)
+        ns.Slots.Set(4, "")
+
+        local again = character(account, { saved = env.ClickHealCharDB })
+
+        assertNil(again.Slots.Spell(4))
     end)
 end)
 

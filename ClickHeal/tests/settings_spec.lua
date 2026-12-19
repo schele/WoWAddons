@@ -19,9 +19,9 @@ describe("the declared settings", function()
     it("declares one for each thing the panel offers", function()
         local ns = loggedIn()
 
-        assertTrue(controlFor(ns, "bar", "slots") ~= nil, "the count")
+        assertTrue(controlFor(ns, "char", "slots") ~= nil, "the count")
         assertTrue(controlFor(ns, "bar", "selfBottom") ~= nil, "where your row sits")
-        assertTrue(controlFor(ns, "bar", "spells") ~= nil, "the spells")
+        assertTrue(controlFor(ns, "char", "spells") ~= nil, "the spells")
         assertTrue(controlFor(ns, "bar", "locked") ~= nil, "the lock")
         assertTrue(controlFor(ns, "bar", "attached") ~= nil, "where the icons live")
         assertTrue(controlFor(ns, "bar", "attachX") ~= nil, "how far across")
@@ -108,9 +108,9 @@ end)
 describe("the slot count slider", function()
     it("writes through to the database", function()
         local ns = loggedIn()
-        controlFor(ns, "bar", "slots").widget:SetValue(6)
+        controlFor(ns, "char", "slots").widget:SetValue(6)
 
-        assertEqual(6, ns.db.bar.slots)
+        assertEqual(6, ns.charDb.slots)
     end)
 
     it("applies the change to the rows", function()
@@ -120,7 +120,7 @@ describe("the slot count slider", function()
         local ns = loggedIn()
         ns.Slots.Set(8, "Regrowth")
 
-        controlFor(ns, "bar", "slots").widget:SetValue(8)
+        controlFor(ns, "char", "slots").widget:SetValue(8)
 
         assertTrue(helpers.rowFor(ns, "party1").buttons[8]:IsShown())
     end)
@@ -128,7 +128,7 @@ end)
 
 describe("the spell table", function()
     local function slotRows(ns)
-        return controlFor(ns, "bar", "spells").slotRows
+        return controlFor(ns, "char", "spells").slotRows
     end
 
     it("has a row for every slot the maximum allows", function()
@@ -200,7 +200,7 @@ describe("the two columns", function()
 
     it("puts the settings that asked for it in the right column", function()
         local ns = loggedIn()
-        local left = xOf(controlFor(ns, "bar", "slots"))
+        local left = xOf(controlFor(ns, "char", "slots"))
 
         assertTrue(xOf(controlFor(ns, "bar", "selfBottom")) > left,
             "where your row sits moved right")
@@ -214,7 +214,7 @@ describe("the two columns", function()
         -- A setting declaring no column must not drift: every one of these
         -- was written before columns existed.
         local ns = loggedIn()
-        local left = xOf(controlFor(ns, "bar", "slots"))
+        local left = xOf(controlFor(ns, "char", "slots"))
 
         for _, key in ipairs({ "attached", "attachX", "showSelf" }) do
             assertEqual(left, xOf(controlFor(ns, "bar", key)), key)
@@ -223,7 +223,7 @@ describe("the two columns", function()
         -- The spell table's widget is its first box, which sits past the
         -- gutter the row numbers are written in rather than at the column's
         -- own edge. Still the left column, just indented within it.
-        assertTrue(xOf(controlFor(ns, "bar", "spells")) < left + 100, "spells")
+        assertTrue(xOf(controlFor(ns, "char", "spells")) < left + 100, "spells")
     end)
 
     it("starts each column at the top rather than continuing the other", function()
@@ -231,7 +231,7 @@ describe("the two columns", function()
         -- one, not below everything already stacked there.
         local ns = loggedIn()
         local _, _, slotsY = nil, nil, nil
-        local _, _, _, _, y = controlFor(ns, "bar", "slots").widget:GetPoint()
+        local _, _, _, _, y = controlFor(ns, "char", "slots").widget:GetPoint()
         local _, _, _, _, rightY = controlFor(ns, "bar", "selfBottom").widget:GetPoint()
 
         assertTrue(rightY > y - 100,
@@ -271,7 +271,7 @@ describe("the panel's layout", function()
 
     it("keeps the left column lined up with the hint, as before", function()
         local ns = loggedIn()
-        local _, _, _, x = controlFor(ns, "bar", "slots").widget:GetPoint(1)
+        local _, _, _, x = controlFor(ns, "char", "slots").widget:GetPoint(1)
         assertEqual(0, x)
     end)
 
@@ -330,21 +330,21 @@ describe("picking a spell instead of typing one", function()
     end
 
     local function openOn(ns, slot)
-        local control = controlFor(ns, "bar", "spells")
+        local control = controlFor(ns, "char", "spells")
         control.picks[slot].scripts.OnClick(control.picks[slot])
         return ns.SettingsPanel.picker
     end
 
     it("gives every slot row a Pick button", function()
         local ns = withSpellbook()
-        local picks = controlFor(ns, "bar", "spells").picks
+        local picks = controlFor(ns, "char", "spells").picks
 
         assertEqual(ns.Slots.MAX, #picks)
     end)
 
     it("drops the list down from the slot's row", function()
         local ns = withSpellbook()
-        local slotRow = controlFor(ns, "bar", "spells").slotRows[3]
+        local slotRow = controlFor(ns, "char", "spells").slotRows[3]
         slotRow.bottom = 600
 
         local picker = openOn(ns, 3)
@@ -359,7 +359,7 @@ describe("picking a spell instead of typing one", function()
         -- Fifteen slots reach far down the page, and a list dropping from the
         -- last of them would run off the screen.
         local ns = withSpellbook()
-        local slotRow = controlFor(ns, "bar", "spells").slotRows[ns.Slots.MAX]
+        local slotRow = controlFor(ns, "char", "spells").slotRows[ns.Slots.MAX]
         slotRow.bottom = 40
 
         local picker = openOn(ns, ns.Slots.MAX)
@@ -405,7 +405,7 @@ describe("picking a spell instead of typing one", function()
 
         picker.buttons[2].scripts.OnClick(picker.buttons[2])
 
-        local row = controlFor(ns, "bar", "spells").slotRows[3]
+        local row = controlFor(ns, "char", "spells").slotRows[3]
         assertEqual("Healing Touch", row.label:GetText())
         assertTrue(row.icon:IsShown(), "and its icon")
     end)
@@ -486,7 +486,7 @@ end)
 
 describe("what the picker will and will not offer", function()
     local function pickerFor(ns, slot)
-        local control = controlFor(ns, "bar", "spells")
+        local control = controlFor(ns, "char", "spells")
         control.picks[slot].scripts.OnClick(control.picks[slot])
         return ns.SettingsPanel.picker
     end
@@ -584,12 +584,12 @@ end)
 
 describe("slot rows following the button count", function()
     local function control(ns)
-        return controlFor(ns, "bar", "spells")
+        return controlFor(ns, "char", "spells")
     end
 
     it("shows a row for each button the bar is set to", function()
         local ns = loggedIn()
-        ns.db.bar.slots = 4
+        ns.charDb.slots = 4
         ns.SettingsPanel.Refresh()
 
         assertTrue(control(ns).slotRows[4]:IsShown())
@@ -600,7 +600,7 @@ describe("slot rows following the button count", function()
         -- A slot past the count has nowhere to appear on the bar, so
         -- offering to fill it is offering nothing.
         local ns = loggedIn()
-        ns.db.bar.slots = 4
+        ns.charDb.slots = 4
         ns.SettingsPanel.Refresh()
 
         assertFalse(control(ns).slotRows[5]:IsShown())
@@ -609,11 +609,11 @@ describe("slot rows following the button count", function()
 
     it("brings rows back as the slider is dragged up", function()
         local ns = loggedIn()
-        ns.db.bar.slots = 4
+        ns.charDb.slots = 4
         ns.SettingsPanel.Refresh()
         assertFalse(control(ns).picks[6]:IsShown())
 
-        controlFor(ns, "bar", "slots").widget:SetValue(6)
+        controlFor(ns, "char", "slots").widget:SetValue(6)
 
         assertTrue(control(ns).picks[6]:IsShown(), "the panel keeps up with the slider")
         assertFalse(control(ns).picks[7]:IsShown())
@@ -626,10 +626,10 @@ describe("slot rows following the button count", function()
         env.__auraContainer = true
         helpers.login(ns, env)
         ns.SettingsPanel.EnsureBuilt()
-        ns.db.bar.slots = 7
+        ns.charDb.slots = 7
         ns.SettingsPanel.Refresh()
 
-        controlFor(ns, "bar", "slots").widget:SetValue(8)
+        controlFor(ns, "char", "slots").widget:SetValue(8)
 
         assertTrue(control(ns).picks[8]:IsShown(), "the panel keeps up with the slider")
     end)
@@ -647,7 +647,7 @@ end)
 
 describe("marking the spell a slot already holds", function()
     local function openOn(ns, slot)
-        local control = controlFor(ns, "bar", "spells")
+        local control = controlFor(ns, "char", "spells")
         control.picks[slot].scripts.OnClick(control.picks[slot])
         return ns.SettingsPanel.picker
     end
@@ -706,7 +706,7 @@ describe("the picker rows taking the mouse", function()
         env.__learnSpells({ "Healing Touch" })
         ns.SettingsPanel.EnsureBuilt()
 
-        local control = controlFor(ns, "bar", "spells")
+        local control = controlFor(ns, "char", "spells")
         control.picks[1].scripts.OnClick(control.picks[1])
 
         for index, button in ipairs(ns.SettingsPanel.picker.buttons) do
@@ -716,7 +716,7 @@ describe("the picker rows taking the mouse", function()
 
     it("gives every row a highlight to show while the cursor is on it", function()
         local ns = loggedIn()
-        local control = controlFor(ns, "bar", "spells")
+        local control = controlFor(ns, "char", "spells")
         control.picks[1].scripts.OnClick(control.picks[1])
 
         for _, button in ipairs(ns.SettingsPanel.picker.buttons) do
@@ -727,7 +727,7 @@ end)
 
 describe("closing the picker by clicking away", function()
     local function opened(ns)
-        local control = controlFor(ns, "bar", "spells")
+        local control = controlFor(ns, "char", "spells")
         control.picks[1].scripts.OnClick(control.picks[1])
         return ns.SettingsPanel.picker
     end
@@ -771,7 +771,7 @@ describe("the picker rows answering a click", function()
         -- Choosing hides the list, so the second pass finds nothing to click
         -- and only one choice is ever made.
         local ns = loggedIn()
-        local control = controlFor(ns, "bar", "spells")
+        local control = controlFor(ns, "char", "spells")
         control.picks[1].scripts.OnClick(control.picks[1])
 
         local registered = {}
@@ -788,7 +788,7 @@ describe("dragging a slot row to reorder it", function()
     local STRIP_TOP = 500
 
     local function rows(ns)
-        return controlFor(ns, "bar", "spells").slotRows
+        return controlFor(ns, "char", "spells").slotRows
     end
 
     local function filled(ns, names)
@@ -1018,7 +1018,7 @@ describe("scrolling the settings", function()
 
     it("keeps the picker out of the scroll frame, so a low row's list is not cut off", function()
         local ns = loggedIn()
-        local control = controlFor(ns, "bar", "spells")
+        local control = controlFor(ns, "char", "spells")
         control.picks[1].scripts.OnClick(control.picks[1])
 
         assertEqual(ns.SettingsPanel.panel, ns.SettingsPanel.picker:GetParent())
@@ -1026,7 +1026,7 @@ describe("scrolling the settings", function()
 
     it("closes the picker on a click on the scrolling content", function()
         local ns = loggedIn()
-        local control = controlFor(ns, "bar", "spells")
+        local control = controlFor(ns, "char", "spells")
         control.picks[1].scripts.OnClick(control.picks[1])
 
         local content = ns.SettingsPanel.content
@@ -1037,7 +1037,7 @@ describe("scrolling the settings", function()
 
     it("closes the picker when the panel scrolls out from under it", function()
         local ns = loggedIn()
-        local control = controlFor(ns, "bar", "spells")
+        local control = controlFor(ns, "char", "spells")
         control.picks[1].scripts.OnClick(control.picks[1])
 
         local scroll = ns.SettingsPanel.scroll

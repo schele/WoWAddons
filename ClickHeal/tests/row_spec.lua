@@ -148,7 +148,7 @@ describe("applying spells", function()
 
     it("shows only the configured number of buttons", function()
         local ns, env = loggedIn()
-        ns.db.bar.slots = 2
+        ns.charDb.slots = 2
         ns.Slots.Set(1, "Regrowth")
         ns.Slots.Set(2, "Rejuvenation")
         ns.Slots.Set(3, "Remove Curse")
@@ -164,7 +164,7 @@ describe("applying spells", function()
         -- A button that looks pressable and does nothing is the same failure
         -- as one wired to a spell that does not exist.
         local ns, env = loggedIn()
-        ns.db.bar.slots = 3
+        ns.charDb.slots = 3
         ns.Slots.Set(1, "Regrowth")
         ns.Slots.Set(3, "Remove Curse")
         local row = ns.Row.Create("party1", env.UIParent)
@@ -214,7 +214,7 @@ describe("applying spells", function()
         -- Buttons are created at a fixed offset per slot index, so a hidden
         -- slot in the middle would otherwise leave a hole.
         local ns, env = loggedIn()
-        ns.db.bar.slots = 3
+        ns.charDb.slots = 3
         ns.Slots.Set(1, "Regrowth")
         ns.Slots.Set(2, "Tranquility")
         ns.Slots.Set(3, "Remove Curse")
@@ -239,7 +239,7 @@ describe("applying spells", function()
         local ns, env = loggedIn()
         env.__spells["Rebirth"] = true
         env.__spellTextures["Rebirth"] = 136080
-        ns.db.bar.slots = 3
+        ns.charDb.slots = 3
         ns.Slots.Set(1, "Regrowth")
         ns.Slots.Set(2, "Rebirth")
         ns.Slots.Set(3, "Remove Curse")
@@ -276,7 +276,7 @@ describe("applying spells", function()
         local ns, env = loggedIn()
         env.__spells["Revive"] = true
         env.__spellTextures["Revive"] = 132132
-        ns.db.bar.slots = 2
+        ns.charDb.slots = 2
         ns.Slots.Set(1, "Regrowth")
         ns.Slots.Set(2, "Revive")
         local mine = ns.Row.Create("player", env.UIParent)
@@ -315,7 +315,7 @@ describe("applying spells", function()
         -- width -- without restating Row.WIDTH's arithmetic and agreeing
         -- with itself.
         local ns, env = loggedIn()
-        ns.db.bar.slots = 3
+        ns.charDb.slots = 3
         ns.Slots.Set(1, "Regrowth")
         ns.Slots.Set(2, "Rejuvenation")
         ns.Slots.Set(3, "Remove Curse")
@@ -703,7 +703,7 @@ describe("a resurrection on a dead unit's row", function()
     local function withRevive(env, ns)
         env.__spells["Revive"] = true
         env.__spellTextures["Revive"] = 132132
-        ns.db.bar.slots = 2
+        ns.charDb.slots = 2
         ns.Slots.Set(1, "Rejuvenation")
         ns.Slots.Set(2, "Revive")
         local row = ns.Row.Create("party1", env.UIParent)
@@ -1100,7 +1100,7 @@ describe("the cooldown sweep on a button", function()
         -- The damage was never one icon. RefreshCooldowns walks every slot in
         -- one loop, so raising on slot 1 meant slots 2..8 were never reached.
         local ns, env = loggedIn()
-        ns.db.bar.slots = 2
+        ns.charDb.slots = 2
         ns.Slots.Set(1, "Rejuvenation")
         ns.Slots.Set(2, "Healing Touch")
         local row = ns.Row.Create("party1", env.UIParent)
@@ -1143,7 +1143,7 @@ end)
 
 describe("dimming an icon its spell cannot reach", function()
     local function armed(env, ns, spells)
-        ns.db.bar.slots = #spells
+        ns.charDb.slots = #spells
         for index, spell in ipairs(spells) do
             ns.Slots.Set(index, spell)
         end
@@ -1210,7 +1210,7 @@ end)
 
 describe("a spell button the player cannot pay for", function()
     local function armed(env, ns, spells, unit)
-        ns.db.bar.slots = #spells
+        ns.charDb.slots = #spells
         for index, spell in ipairs(spells) do
             ns.Slots.Set(index, spell)
         end
@@ -1418,7 +1418,7 @@ describe("Swiftmend on someone with no Rejuvenation or Regrowth, read by ClickHe
     local function armed(env, ns, spells)
         env.__spells["Swiftmend"] = true
         env.__spellTextures["Swiftmend"] = 134914
-        ns.db.bar.slots = #spells
+        ns.charDb.slots = #spells
         for index, spell in ipairs(spells) do
             ns.Slots.Set(index, spell)
         end
@@ -1509,7 +1509,7 @@ end)
 
 describe("the tooltip on a spell button", function()
     local function armed(env, ns, spells, unit)
-        ns.db.bar.slots = #spells
+        ns.charDb.slots = #spells
         for index, spell in ipairs(spells) do
             ns.Slots.Set(index, spell)
         end
@@ -1751,7 +1751,7 @@ end)
 describe("hanging a row off Blizzard's unit frame", function()
     local function applied(ns, env, attached, spells)
         ns.db.bar.attached = attached
-        ns.db.bar.slots = #spells
+        ns.charDb.slots = #spells
         for index, spell in ipairs(spells) do
             ns.Slots.Set(index, spell)
         end
@@ -1852,7 +1852,7 @@ describe("the remaining time under an icon", function()
 
     it("counts down the player's own buff on that row's unit", function()
         local ns, env = loggedIn()
-        ns.db.bar.slots = 1
+        ns.charDb.slots = 1
         ns.Slots.Set(1, "Rejuvenation")
         local row = ns.Row.Create("party1", env.UIParent)
         ns.Row.ApplySpells(row)
@@ -1868,7 +1868,7 @@ describe("the remaining time under an icon", function()
     it("leaves the icon unlabelled when the buff is not on that unit", function()
         -- Blank is the signal to click: this person does not have it.
         local ns, env = loggedIn()
-        ns.db.bar.slots = 1
+        ns.charDb.slots = 1
         ns.Slots.Set(1, "Rejuvenation")
         local row = ns.Row.Create("party1", env.UIParent)
         ns.Row.ApplySpells(row)
@@ -1882,7 +1882,7 @@ describe("the remaining time under an icon", function()
 
     it("clears a number that has run out rather than leaving it frozen", function()
         local ns, env = loggedIn()
-        ns.db.bar.slots = 1
+        ns.charDb.slots = 1
         ns.Slots.Set(1, "Rejuvenation")
         local row = ns.Row.Create("party1", env.UIParent)
         ns.Row.ApplySpells(row)
@@ -1902,7 +1902,7 @@ describe("the remaining time under an icon", function()
         -- thousands of calls into the client every second if each button
         -- asks for itself.
         local ns, env = loggedIn()
-        ns.db.bar.slots = 3
+        ns.charDb.slots = 3
         ns.Slots.Set(1, "Rejuvenation")
         ns.Slots.Set(2, "Regrowth")
         ns.Slots.Set(3, "Remove Curse")
@@ -1925,7 +1925,7 @@ end)
 describe("the icon size", function()
     local function applied(ns, env, size)
         ns.db.bar.iconSize = size
-        ns.db.bar.slots = 2
+        ns.charDb.slots = 2
         ns.Slots.Set(1, "Regrowth")
         ns.Slots.Set(2, "Rejuvenation")
         ns.Row.SyncSize()
@@ -1999,7 +1999,7 @@ end)
 describe("what a row's buttons are holding", function()
     it("lists the spells in button order", function()
         local ns, env = loggedIn()
-        ns.db.bar.slots = 2
+        ns.charDb.slots = 2
         ns.Slots.Set(1, "Rejuvenation")
         ns.Slots.Set(2, "Regrowth")
         local row = ns.Row.Create("party1", env.UIParent)
@@ -2016,7 +2016,7 @@ describe("what a row's buttons are holding", function()
         -- A spell this character has not learned has no button, so a report
         -- listing it would be answering for an icon nobody can see.
         local ns, env = loggedIn()
-        ns.db.bar.slots = 2
+        ns.charDb.slots = 2
         ns.Slots.Set(1, "Rejuvenation")
         ns.Slots.Set(2, "Tranquility")
         local row = ns.Row.Create("party1", env.UIParent)
@@ -2031,7 +2031,7 @@ end)
 
 describe("whose cast the number under an icon is", function()
     local function rowWithRejuvenation(ns, env)
-        ns.db.bar.slots = 1
+        ns.charDb.slots = 1
         ns.Slots.Set(1, "Rejuvenation")
         local row = ns.Row.Create("party1", env.UIParent)
         ns.Row.ApplySpells(row)
@@ -2094,7 +2094,7 @@ describe("whose cast the number under an icon is", function()
 
     it("reads a buff on your own unit as yours, since this client will not say", function()
         local ns, env = loggedIn()
-        ns.db.bar.slots = 1
+        ns.charDb.slots = 1
         ns.Slots.Set(1, "Mark of the Wild")
         local row = ns.Row.Create("player", env.UIParent)
         ns.Row.ApplySpells(row)
@@ -2118,7 +2118,7 @@ describe("casting the rank each person can take", function()
         env.__learnRank(3, "Mark of the Wild", 6756, 20)
         env.__learnRank(4, "Rejuvenation", 774, 4)
         env.units[unit].level = level
-        ns.db.bar.slots = 2
+        ns.charDb.slots = 2
         ns.Slots.Set(1, "Mark of the Wild")
         ns.Slots.Set(2, "Rejuvenation")
         local row = ns.Row.Create(unit, env.UIParent)
@@ -2174,7 +2174,7 @@ describe("casting the rank each person can take", function()
         env.__learnRank(3, "Rejuvenation", 774, 4)
         env.units.party1.level = 15
         env.units.party1.dead = true
-        ns.db.bar.slots = 2
+        ns.charDb.slots = 2
         ns.Slots.Set(1, "Rejuvenation")
         ns.Slots.Set(2, "Rebirth")
         local row = ns.Row.Create("party1", env.UIParent)
@@ -2202,7 +2202,7 @@ describe("a buff on someone twice, in ClickHeal's own numbers", function()
     -- ClickHeal writes the numbers itself, and places them as the game's
     -- container does: the first under the icon, the second above it.
     local function rowWithRejuvenation(ns, env)
-        ns.db.bar.slots = 1
+        ns.charDb.slots = 1
         ns.Slots.Set(1, "Rejuvenation")
         local row = ns.Row.Create("party1", env.UIParent)
         ns.Row.ApplySpells(row)

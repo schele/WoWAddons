@@ -13,7 +13,7 @@ end
 
 --- A row for `unit` holding `spells` in its first slots, applied.
 local function rowWith(ns, env, unit, spells)
-    ns.db.bar.slots = #spells
+    ns.charDb.slots = #spells
     for index, spell in ipairs(spells) do
         ns.Slots.Set(index, spell)
     end
@@ -362,7 +362,7 @@ describe("where the game puts the numbers", function()
         local ns, env = loggedIn(withRejuvenationID)
         local row = rowWith(ns, env, "party1", { "Rejuvenation" })
 
-        ns.db.bar.slots = 2
+        ns.charDb.slots = 2
         ns.Slots.Set(2, "Rejuvenation")
         local ok, err = pcall(ns.Row.ApplySpells, row)
 

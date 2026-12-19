@@ -27,15 +27,24 @@ local SEED = {
 
 ns.AddDefaults({
     bar = {
-        slots = Slots.DEFAULT_COUNT,
         locked = false,
         -- Your own row: top by default, bottom if you prefer it there.
         selfBottom = false,
-        spells = {},
     },
+})
+
+-- The list is each character's own: a Priest alt's spells are no use to a
+-- Druid main, and emptying a slot on one must not empty it on the other. Up
+-- to 0.4.2 it was the account's, shared by every character; Seed hands that
+-- shared list on below.
+ns.AddCharDefaults({
+    slots = Slots.DEFAULT_COUNT,
+    spells = {},
     seeded = false,
     -- Spells from SEED_LATER already handed out, by name, so each goes out once.
     seedAdded = {},
+    -- Whether this character has been offered the list the account shared.
+    tookSharedList = false,
 })
 
 -- Spells added to a seed after it first shipped. A configuration seeded before
@@ -46,7 +55,7 @@ local SEED_LATER = {
 }
 
 function Slots.Count()
-    local count = tonumber(ns.db and ns.db.bar.slots) or Slots.DEFAULT_COUNT
+    local count = tonumber(ns.charDb and ns.charDb.slots) or Slots.DEFAULT_COUNT
     count = math.floor(count)
 
     if count < 1 then
@@ -59,7 +68,7 @@ function Slots.Count()
 end
 
 function Slots.Spell(index)
-    local spells = ns.db and ns.db.bar.spells
+    local spells = ns.charDb and ns.charDb.spells
     local spell = spells and spells[index]
 
     return spell
@@ -82,11 +91,11 @@ function Slots.Set(index, spellName)
     spellName = type(spellName) == "string" and spellName:match("^%s*(.-)%s*$") or ""
 
     if spellName == "" then
-        ns.db.bar.spells[index] = nil
+        ns.charDb.spells[index] = nil
         return true
     end
 
-    ns.db.bar.spells[index] = spellName
+    ns.charDb.spells[index] = spellName
 
     if not ns.Spells.IsKnown(spellName) then
         return true, string.format(
@@ -102,7 +111,7 @@ end
 -- empty at the next login rather than being helpfully refilled.
 local function slotted(spell)
     for index = 1, Slots.MAX do
-        if ns.db.bar.spells[index] == spell then
+        if ns.charDb.spells[index] == spell then
             return true
         end
     end
@@ -113,7 +122,7 @@ end
 -- Marked as given even when there is no room or it is already slotted, so
 -- emptying the slot afterwards sticks, the same as it does for the seed.
 local function seedLater(class)
-    local added = ns.db.seedAdded
+    local added = ns.charDb.seedAdded
 
     for _, spell in ipairs(SEED_LATER[class or ""] or {}) do
         if not added[spell] then
@@ -121,8 +130,8 @@ local function seedLater(class)
 
             if not slotted(spell) then
                 for index = 1, Slots.Count() do
-                    if ns.db.bar.spells[index] == nil then
-                        ns.db.bar.spells[index] = spell
+                    if ns.charDb.spells[index] == nil then
+                        ns.charDb.spells[index] = spell
                         break
                     end
                 end
@@ -131,25 +140,71 @@ local function seedLater(class)
     end
 end
 
+--- Start this character from the list the account shared up to 0.4.2,
+-- the first time it logs in since, so nobody updating finds their buttons
+-- gone. Each character takes a copy, and the shared list stays where it was
+-- for the characters still to log in.
+--
+-- Only a character that knows one of its spells takes it. The shared list
+-- is the last character's to change it, of whatever class that was, and a
+-- Priest alt that knows none of a Druid's spells is better off with its own
+-- class's starting set. Taken or not, it is offered once: emptying a slot
+-- afterwards must stick, the same as it does for a seed.
+local function takeSharedList()
+    local own = ns.charDb
+    if own.tookSharedList then
+        return
+    end
+    own.tookSharedList = true
+
+    local shared = ns.db.bar and ns.db.bar.spells
+    if type(shared) ~= "table" then
+        return
+    end
+
+    local knowsOne = false
+    for index = 1, Slots.MAX do
+        if type(shared[index]) == "string" and ns.Spells.IsKnown(shared[index]) then
+            knowsOne = true
+            break
+        end
+    end
+    if not knowsOne then
+        return
+    end
+
+    for index = 1, Slots.MAX do
+        own.spells[index] = shared[index]
+    end
+    own.slots = tonumber(ns.db.bar.slots) or own.slots
+    own.seeded = ns.db.seeded and true or false
+    if type(ns.db.seedAdded) == "table" then
+        for spell, given in pairs(ns.db.seedAdded) do
+            own.seedAdded[spell] = given
+        end
+    end
+end
+
+--- Give this character its starting list: the account's old shared one if
+-- it takes it, its class's seed otherwise. Run at every login; each part
+-- does its work once.
 function Slots.Seed(class)
-    if ns.db.seeded then
+    takeSharedList()
+
+    if ns.charDb.seeded then
         seedLater(class)
         return
     end
 
     local seed = SEED[class or ""]
     if not seed then
-        -- Not burnt here: ClickHealDB is account-wide, so a first login on a
-        -- class with no seed set (Warrior, Rogue, Mage) must not permanently
-        -- deny every other character on the account -- a Druid main included
-        -- -- its own seed the first time it logs in.
         return
     end
-    ns.db.seeded = true
+    ns.charDb.seeded = true
 
     for index, spell in ipairs(seed) do
-        if ns.db.bar.spells[index] == nil then
-            ns.db.bar.spells[index] = spell
+        if ns.charDb.spells[index] == nil then
+            ns.charDb.spells[index] = spell
         end
     end
 
@@ -166,7 +221,7 @@ end
 ns.RegisterColumn("right", "Raid settings")
 
 ns.RegisterSetting({
-    store = "bar",
+    store = "char",
     key = "slots",
     type = "slider",
     name = "Buttons per player",
@@ -196,7 +251,7 @@ ns.RegisterSetting({
 })
 
 ns.RegisterSetting({
-    store = "bar",
+    store = "char",
     key = "spells",
     type = "spelltable",
     name = "Spells",
@@ -232,7 +287,7 @@ function Slots.Move(from, to)
         return false
     end
 
-    local spells = ns.db and ns.db.bar.spells
+    local spells = ns.charDb and ns.charDb.spells
     if not spells then
         return false
     end
