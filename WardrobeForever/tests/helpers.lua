@@ -154,6 +154,13 @@ function M.remove(env, guid)
     end
 end
 
+--- Take `guid` out of the bags but leave the game knowing it (the bank,
+-- most likely): Forever's GetItemLocation then gives an empty location.
+function M.outOfReach(env, guid)
+    M.remove(env, guid)
+    env.__outOfReach[guid] = true
+end
+
 --- Save a set on the equipment manager tab: { [slot] = guid | "empty" }.
 function M.makeSet(env, setID, name, slots)
     env.__sets[setID] = { name = name, slots = slots }

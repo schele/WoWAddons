@@ -102,6 +102,19 @@ local function isCarried(bag)
     return bag >= 0 and bag <= NUM_TOTAL_EQUIPPED_BAG_SLOTS
 end
 
+--- Where the item with `guid` is, worn or in a bag, or nil. Forever
+-- answers an item it knows but that is out of reach (Aldira's gloves,
+-- gone from her bags, 2026-12-20) with an empty location, neither a bag
+-- nor an equipment slot, rather than nil.
+local function locate(guid)
+    local location = guid and C_Item.GetItemLocation(guid)
+    if location and location:HasAnyLocation() then
+        return location
+    end
+    return nil
+end
+Forms.Locate = locate
+
 --- Casting (equipping would be refused) or dead (forms and fights end, and
 -- nothing can be worn until alive again).
 local function busy()
@@ -146,7 +159,7 @@ end
 -- "missing" (not on the character) or "refused" (the game will not have it
 -- in that slot).
 local function putOn(guid, slot)
-    local location = C_Item.GetItemLocation(guid)
+    local location = locate(guid)
     if not location then
         return "missing"
     end

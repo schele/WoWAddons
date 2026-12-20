@@ -35,7 +35,7 @@ local function itemName(guid)
     if not guid then
         return nil
     end
-    local location = C_Item.GetItemLocation(guid)
+    local location = Forms.Locate(guid)
     return location and C_Item.GetItemName(location) or nil
 end
 

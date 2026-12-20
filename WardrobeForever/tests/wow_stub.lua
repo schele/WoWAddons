@@ -535,6 +535,7 @@ function stub.addGear(env)
     env.__worn = {}                                      -- [slot] = guid
     env.__bags = { [0] = {}, [1] = {}, [2] = {}, [3] = {}, [4] = {} }
     env.__bagSize = { [0] = 16, [1] = 0, [2] = 0, [3] = 0, [4] = 0 }
+    env.__outOfReach = {}                                -- [guid] = true: known, but not worn or carried
     env.__itemInfo = {}                                  -- [guid] = { slots = {[slot]=true}, twoHand }
     env.__locked = {}                                    -- [guid] = true
     env.__cursor = nil                                   -- the location picked up from
@@ -558,6 +559,7 @@ function stub.addGear(env)
         function fields:GetEquipmentSlot() return self.equipmentSlot end
         function fields:IsBagAndSlot() return self.bag ~= nil end
         function fields:GetBagAndSlot() return self.bag, self.slot end
+        function fields:HasAnyLocation() return self:IsEquipmentSlot() or self:IsBagAndSlot() end
         return fields
     end
 
@@ -614,7 +616,12 @@ function stub.addGear(env)
             if not guid then error("GetItemGUID: invalid item location", 2) end
             return guid
         end,
-        GetItemLocation = function(guid) return find(guid) end,
+        -- An item the game still knows but that is out of reach (gloves no
+        -- longer in Aldira's bags, 2026-12-20) gets an empty location, with
+        -- neither a bag nor an equipment slot, not nil.
+        GetItemLocation = function(guid)
+            return find(guid) or (env.__outOfReach[guid] and newLocation({})) or nil
+        end,
         -- An item's name is its GUID here, which keeps macro text readable.
         GetItemName = function(location) return itemAt(location) end,
         IsLocked = function(location)
