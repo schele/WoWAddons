@@ -732,6 +732,21 @@ describe("the aura report", function()
         return table.concat(ns.Spells.Report(unit, spells), "\n")
     end
 
+    -- The rank IDs are vanilla's, a first guess: the report shows which of
+    -- them the game has confirmed, so a player can see it.
+    it("lists the ranks of each spell the game confirms, and how many it knows of", function()
+        local ns, env = loggedIn()
+        for _, id in ipairs({ 1126, 5232, 6756, 5234, 8907, 9884, 9885 }) do
+            env.__spellNames[id] = "Mark of the Wild"
+        end
+        env.__spellNames[5234] = nil
+
+        local printed = report(ns, "party1", { "Mark of the Wild", "Healing Touch" })
+
+        assertMatch("Mark of the Wild ranks the game confirms: 6 of 7 %(1126, 5232, 6756, 8907, 9884, 9885%)", printed)
+        assertFalse(printed:find("Healing Touch ranks", 1, true) ~= nil, "nothing for a spell without ranks here")
+    end)
+
     it("names every aura it found and how long each has left", function()
         local ns, env = loggedIn()
         env.__now = 1000

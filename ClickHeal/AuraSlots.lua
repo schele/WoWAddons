@@ -86,8 +86,11 @@ local function iconHeight()
 end
 
 --- Every spell ID `spell` is known by, as the map a group's filter wants:
--- the spellbook's, and any learned. Nil when there are none, and then the
--- button's numbers are switched off rather than left to match every buff.
+-- the spellbook's, any learned, and every rank the game confirms, the ones
+-- this player has not learned too, so another druid's stronger Mark of the
+-- Wild has its number. So does Gift of the Wild, the same buff under another
+-- name. Nil when there are none, and then the button's
+-- numbers are switched off rather than left to match every buff.
 local function idsFor(spell)
     if not spell then
         return nil
@@ -100,6 +103,16 @@ local function idsFor(spell)
         any = true
     end
     for id in pairs(learned[spell] or {}) do
+        ids[id] = true
+        any = true
+    end
+    local known = ns.Spells.KnownRanks(spell)
+    for _, id in ipairs(known and known.ids or {}) do
+        ids[id] = true
+        any = true
+    end
+    local other = ns.Spells.OtherVersion(spell)
+    for _, id in ipairs(other and other.ids or {}) do
         ids[id] = true
         any = true
     end
@@ -359,6 +372,27 @@ local function applyDispel(row, slot, spell)
     end)
 end
 
+--- Give an icon's copy the icon its button now shows. False when the game
+-- refuses, and then the copy has to be built afresh.
+--
+-- The frames in an aura container are closed to addons while auras are
+-- secret -- in combat, and all through a battleground -- from the moment
+-- they are made (CustomAuraContainerConstants.AccessRestrictionFlags). So
+-- the icon is set as the copy is built, while its frame is still open, and
+-- touched again only when it has changed. Setting it every time, before
+-- switching the slot on, is what kept Mark of the Wild from greying after a
+-- /reload in Alterac Valley (2026-12-25).
+local function keepIcon(copy, icon)
+    if copy.icon == icon then
+        return true
+    end
+    return ns.Guarded(function()
+        copy.texture:SetTexture(icon)
+        copy.icon = icon
+        return true
+    end, false)
+end
+
 -- The slot in a lit copy's container: one, since a single buff on them is
 -- enough to light the icon.
 local LIT_KEY = "lit"
@@ -423,11 +457,9 @@ local function addLit(row, button)
             texture:SetTexCoord(crop[1], crop[2], crop[3], crop[4])
             texture:SetBlendMode("ADD")
             texture:SetAlpha(1 - ns.Row.NEEDS_DIM)
-            -- Here as well as in applyLit, while the frame is still open to
-            -- us: should the game refuse the later call, the copy keeps the
-            -- icon of the spell it was built for, rather than showing
-            -- nothing and leaving the button dark on someone it would heal.
-            texture:SetTexture(button.icon:GetTexture())
+            -- While the frame is still open to us: see keepIcon.
+            lit.icon = button.icon:GetTexture()
+            texture:SetTexture(lit.icon)
             lit.texture = texture
         end
 
@@ -454,8 +486,8 @@ local function addLit(row, button)
     return nil
 end
 
---- Point button `index`'s copy at the buffs its spell needs, with the
--- button's icon, or switch it off. Guarded, like the timers' filters: a
+--- Point button `index`'s copy at the buffs its spell needs, or switch it
+-- off. Guarded, like the timers' filters: a
 -- refusal costs this button its copy, and Row then reads the buffs itself.
 local function applyLit(row, index)
     local lit = row.auraLit[index]
@@ -465,7 +497,6 @@ local function applyLit(row, index)
         local ids = idsForAny(lit.names)
         if ids then
             lit.container:SetAuraSlotCandidateFilters(LIT_KEY, { includeSpellIDs = ids })
-            lit.texture:SetTexture(row.buttons[index].icon:GetTexture())
         end
         lit.container:SetAuraSlotEnabled(LIT_KEY, ids ~= nil)
         lit.enabled = ids ~= nil
@@ -479,6 +510,12 @@ local function setLit(row, index, spell)
     local names = ns.Spells.NeedsAura(spell)
     row.auraLit = row.auraLit or {}
 
+    local old = row.auraLit[index]
+    if names and old and not keepIcon(old, row.buttons[index].icon:GetTexture()) then
+        pcall(old.holder.Hide, old.holder)
+        row.auraLit[index] = nil
+    end
+
     if names and not row.auraLit[index] and not row.litRefused then
         row.auraLit[index] = addLit(row, row.buttons[index])
         row.litRefused = row.auraLit[index] == nil
@@ -487,6 +524,128 @@ local function setLit(row, index, spell)
     if row.auraLit[index] then
         row.auraLit[index].names = names
         applyLit(row, index)
+    end
+end
+
+-- The slot in a greyed copy's container: one stronger rank on them is
+-- enough to refuse the cast.
+local STRONGER_KEY = "stronger"
+
+--- A greyed copy of `button`'s icon that the game shows over it while the
+-- row's person carries a stronger rank of its buff than the row casts, when
+-- the cast would be refused ("A more powerful spell is already active"). Nil
+-- when the game refuses any step, with whatever was made put away.
+--
+-- Grey and dark as an icon the player cannot pay for is (Row.RefreshMana),
+-- since it says the same: clicking it does nothing now. Drawn opaque over
+-- the icon, between it and the cooldown sweep, like Swiftmend's lit copy;
+-- the two never share a button.
+--
+-- It cannot stop the click, though the attempt takes a druid out of Cat Form
+-- before the game refuses it. Blizzard's aura button carries the forbidden
+-- aspect AlwaysPropagateInput, which passes every click on to what is below,
+-- for the frame and any child of it. EnableMouse(true) was tried on
+-- 2026-12-25 and the spell was cast all the same.
+--
+-- In the game's container because ClickHeal cannot read the buffs: Forever
+-- refuses those reads in combat, and now out of it too. A child of the
+-- button, so it hides and fades with it.
+local function addStronger(row, button)
+    local stronger = {}
+    local container
+
+    local built = pcall(function()
+        container = CreateFrame("AuraContainer", nil, button, "CustomAuraContainerTemplate")
+        container:SetAllPoints(button)
+        container:SetUnit(row.unit)
+        ns.Guarded(function()
+            container:SetFrameLevel(button:GetFrameLevel() + 1)
+        end)
+
+        local function initializeFrame(frame)
+            pcall(frame.EnableMouse, frame, false)
+            frame:SetAllPoints(button)
+            frame:SetFrameLevel(container:GetFrameLevel())
+
+            local crop = ns.Row.ICON_CROP
+            local dim = ns.Row.NO_MANA_DIM
+            local texture = frame:CreateTexture(nil, "ARTWORK")
+            texture:SetAllPoints(frame)
+            texture:SetTexCoord(crop[1], crop[2], crop[3], crop[4])
+            texture:SetDesaturated(true)
+            texture:SetVertexColor(dim, dim, dim)
+            -- While the frame is still open to us: see keepIcon.
+            stronger.icon = button.icon:GetTexture()
+            texture:SetTexture(stronger.icon)
+            stronger.texture = texture
+        end
+
+        -- Matches nothing, and switched off, until applyStronger points it.
+        stronger.frame = container:AddAuraSlot(STRONGER_KEY, "HELPFUL", {
+            candidateFilters = { includeSpellIDs = {} },
+            initializeFrame = initializeFrame,
+        })
+        container:SetAuraSlotEnabled(STRONGER_KEY, false)
+        if not stronger.texture then
+            error("slot " .. STRONGER_KEY .. " was not set up", 0)
+        end
+
+        stronger.container = container
+    end)
+
+    if built then
+        return stronger
+    end
+
+    if container then
+        pcall(container.Hide, container)
+    end
+    return nil
+end
+
+--- Point button `index`'s greyed copy at the ranks stronger than the one
+-- it casts, or switch it off. Guarded: a refusal costs this button its grey
+-- and nothing else.
+local function applyStronger(row, index)
+    local stronger = row.auraStronger[index]
+    stronger.enabled = false
+
+    ns.Guarded(function()
+        local ids
+        for _, id in ipairs(stronger.ids or {}) do
+            ids = ids or {}
+            ids[id] = true
+        end
+        if ids then
+            stronger.container:SetAuraSlotCandidateFilters(STRONGER_KEY, { includeSpellIDs = ids })
+        end
+        stronger.container:SetAuraSlotEnabled(STRONGER_KEY, ids ~= nil)
+        stronger.enabled = ids ~= nil
+    end)
+end
+
+--- Give button `index` its greyed copy if a rank of its spell is stronger
+-- than `castID`, the one it casts on this row, built the first time one
+-- is: most buttons never need one. A row the game has refused one is not
+-- asked again.
+local function setStronger(row, index, spell, castID)
+    local ids = ns.Spells.StrongerRanks(spell, castID)
+    row.auraStronger = row.auraStronger or {}
+
+    local old = row.auraStronger[index]
+    if ids and old and not keepIcon(old, row.buttons[index].icon:GetTexture()) then
+        pcall(old.container.Hide, old.container)
+        row.auraStronger[index] = nil
+    end
+
+    if ids and not row.auraStronger[index] and not row.strongerRefused then
+        row.auraStronger[index] = addStronger(row, row.buttons[index])
+        row.strongerRefused = row.auraStronger[index] == nil
+    end
+
+    if row.auraStronger[index] then
+        row.auraStronger[index].ids = ids
+        applyStronger(row, index)
     end
 end
 
@@ -563,13 +722,21 @@ function AuraSlots.Refresh(row)
             lit.container:UpdateAllAuras()
         end)
     end
+
+    for _, stronger in pairs(row.auraStronger or {}) do
+        ns.Guarded(function()
+            stronger.container:UpdateAllAuras()
+        end)
+    end
 end
 
 --- Point the numbers of button `index` at `spell`, or at nothing, and the
--- dispel slot over it at the debuffs the spell removes. Out of combat only,
--- like every other change to a button: Row.ApplySpells calls it for every
--- button, every time, after sizing the button.
-function AuraSlots.SetSpell(row, index, spell)
+-- dispel slot over it at the debuffs the spell removes; grey it while a
+-- rank stronger than `castID`, the one it casts on this row, is on the
+-- person. Out of combat only, like every other change to a button:
+-- Row.ApplySpells calls it for every button, every time, after sizing the
+-- button.
+function AuraSlots.SetSpell(row, index, spell, castID)
     local timers = row.auraTimers and row.auraTimers[index]
     if timers then
         timers.spell = spell
@@ -586,7 +753,25 @@ function AuraSlots.SetSpell(row, index, spell)
     -- would refuse the copy too, and Row reads the buffs itself there.
     if AuraSlots.Drawn(row) then
         setLit(row, index, spell)
+        setStronger(row, index, spell, castID)
     end
+end
+
+--- What greys each button of `row`, a line per button that can be, for
+-- /ch auras: nothing on screen tells a copy the game refused from one with
+-- nothing to grey for.
+function AuraSlots.Report(row)
+    local lines = {}
+    for index, button in ipairs(row.buttons) do
+        local ids = ns.Spells.StrongerRanks(button.spellName, button.castID)
+        if ids then
+            local stronger = row.auraStronger and row.auraStronger[index]
+            lines[#lines + 1] = string.format("  %s (%s) greys for %s: %s", button.spellName,
+                tostring(button.castID), table.concat(ids, ", "),
+                stronger and stronger.enabled and "on" or "refused by the game")
+        end
+    end
+    return lines
 end
 
 --- Whether the game lights button `index` of `row`: it has a copy, pointed

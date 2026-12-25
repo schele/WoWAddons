@@ -694,6 +694,219 @@ function Spells.RankFor(ranks, spellName, level)
     return nil
 end
 
+-- Every rank of the buffs ClickHeal offers that come in ranks, by vanilla's
+-- spell IDs, lowest rank first. The game's aura container matches buffs by
+-- ID, and the spellbook knows only the ranks this player has learned, so a
+-- stronger Mark of the Wild from a druid of 60 matched nothing: no number,
+-- and a button that read as ready and answered "A more powerful spell is
+-- already active". ClickHeal used to learn such IDs by reading buffs out of
+-- combat, but Forever refuses those reads too (2026-12-24).
+--
+-- A first guess, as vMaNGOS-era data always is here: an ID counts only once
+-- the game names it as it names the spell (Spells.KnownRanks), so one that
+-- is wrong, or that Forever changed, is left out rather than matching the
+-- wrong buff. The Forever client named 9884, 9885, 21849, 21850, 9910, 9841
+-- and 25299 as expected on 2026-12-24.
+--
+-- `exclusive` marks a buff a person carries once, whoever cast it: a lower
+-- rank over a higher one is refused. Heals over time are not, since two
+-- casters' copies run side by side, and get only their numbers.
+--
+-- `family` ties a buff to its `group` version, which is the same buff under
+-- another name and other IDs: Gift of the Wild on someone refuses a Mark of
+-- the Wild as a stronger Mark would.
+local RANKED_BUFFS = {
+    { exclusive = true, family = "wild", 1126, 5232, 6756, 5234, 8907, 9884, 9885 }, -- Mark of the Wild
+    { exclusive = true, family = "wild", group = true, 21849, 21850 }, -- Gift of the Wild
+    { exclusive = true, 467, 782, 1075, 8914, 9756, 9910 }, -- Thorns
+    { 774, 1058, 1430, 2090, 2091, 3627, 8910, 9839, 9840, 9841, 25299 }, -- Rejuvenation
+    { 8936, 8938, 8939, 8940, 8941, 9750, 9856, 9857, 9858 }, -- Regrowth
+    { exclusive = true, family = "fortitude", 1243, 1244, 1245, 2791, 10937, 10938 }, -- Power Word: Fortitude
+    { exclusive = true, family = "fortitude", group = true, 21562, 21564 }, -- Prayer of Fortitude
+    { exclusive = true, family = "spirit", 14752, 14818, 14819, 27841 }, -- Divine Spirit
+    { exclusive = true, family = "shadow", 976, 10957, 10958 }, -- Shadow Protection
+    { exclusive = true, family = "spirit", group = true, 27681 }, -- Prayer of Spirit
+    { exclusive = true, family = "shadow", group = true, 27683 }, -- Prayer of Shadow Protection
+    { 139, 6074, 6075, 6076, 6077, 6078, 10927, 10928, 10929, 25315 }, -- Renew
+    { 17, 592, 600, 3747, 6065, 6066, 10898, 10899, 10900, 10901 }, -- Power Word: Shield
+    { exclusive = true, family = "might", 19740, 19834, 19835, 19836, 19837, 19838, 25291 }, -- Blessing of Might
+    { exclusive = true, family = "wisdom", 19742, 19850, 19852, 19853, 19854, 25290 }, -- Blessing of Wisdom
+    { exclusive = true, family = "light", 19977, 19978, 19979 }, -- Blessing of Light
+    { exclusive = true, family = "sanctuary", 20911, 20912, 20913, 20914 }, -- Blessing of Sanctuary
+    { exclusive = true, 1022, 5599, 10278 }, -- Blessing of Protection
+    { exclusive = true, 6940, 20729 }, -- Blessing of Sacrifice
+    { exclusive = true, family = "might", group = true, 25782, 25916 }, -- Greater Blessing of Might
+    { exclusive = true, family = "wisdom", group = true, 25894, 25918 }, -- Greater Blessing of Wisdom
+    { exclusive = true, family = "light", group = true, 25890 }, -- Greater Blessing of Light
+    { exclusive = true, family = "sanctuary", group = true, 25899 }, -- Greater Blessing of Sanctuary
+    { exclusive = true, family = "intellect", 1459, 1460, 1461, 10156, 10157 }, -- Arcane Intellect
+    { exclusive = true, family = "intellect", group = true, 23028 }, -- Arcane Brilliance
+    { exclusive = true, 604, 8450, 8451, 10173, 10174 }, -- Dampen Magic
+    { exclusive = true, 1008, 8455, 10169, 10170 }, -- Amplify Magic
+}
+
+--- What the game calls spell `id`, or nil when it will not say.
+local function gameName(id)
+    return ns.Guarded(function()
+        local name
+        if C_Spell and C_Spell.GetSpellName then
+            name = C_Spell.GetSpellName(id)
+        elseif GetSpellInfo then
+            name = GetSpellInfo(id)
+        end
+        return type(name) == "string" and name ~= "" and name or nil
+    end, nil)
+end
+
+--- The level the game says spell `id` is learned at, or 0.
+local function levelLearned(id)
+    return ns.Guarded(function()
+        local level = C_Spell.GetSpellLevelLearned(id)
+        return type(level) == "number" and level + 0 or 0
+    end, 0)
+end
+
+-- RANKED_BUFFS by the name the game gives each, built the first time it is
+-- asked for and kept: names do not change in a session.
+local ranksByName
+
+--- One entry of RANKED_BUFFS as the game confirms it: the name most of its
+-- IDs answer to, and those IDs, ordered by the level the game says each is
+-- learned at, which is rank order. Nil when the game names none of them.
+local function confirmRanks(buff)
+    local named, counts = {}, {}
+    for order, id in ipairs(buff) do
+        local name = gameName(id)
+        if name then
+            named[#named + 1] = { id = id, name = name, level = levelLearned(id), order = order }
+            counts[name] = (counts[name] or 0) + 1
+        end
+    end
+
+    local best
+    for name, count in pairs(counts) do
+        if not best or count > counts[best] then
+            best = name
+        end
+    end
+    if not best then
+        return nil
+    end
+
+    local ranks = {}
+    for _, rank in ipairs(named) do
+        if rank.name == best then
+            ranks[#ranks + 1] = rank
+        end
+    end
+    table.sort(ranks, function(a, b)
+        if a.level ~= b.level then
+            return a.level < b.level
+        end
+        return a.order < b.order
+    end)
+
+    local ids, levels = {}, {}
+    for position, rank in ipairs(ranks) do
+        ids[position] = rank.id
+        levels[position] = rank.level
+    end
+    return best, {
+        name = best,
+        ids = ids,
+        levels = levels,
+        total = #buff,
+        exclusive = buff.exclusive == true,
+        family = buff.family,
+        group = buff.group == true,
+    }
+end
+
+--- Every rank of `spellName` the game confirms, learned or not: a table of
+-- `ids`, lowest rank first, `total`, how many IDs RANKED_BUFFS holds for it,
+-- and `exclusive` for a buff a person carries once whoever cast it. Nil for
+-- a spell without ranks here, or on a client that names no spells by ID.
+function Spells.KnownRanks(spellName)
+    if type(spellName) ~= "string" then
+        return nil
+    end
+
+    if not ranksByName then
+        local built, any = {}, false
+        for _, buff in ipairs(RANKED_BUFFS) do
+            local name, ranks = confirmRanks(buff)
+            if name and not built[name] then
+                built[name] = ranks
+                any = true
+            end
+        end
+        -- Asked again next time on a client that named nothing, rather than
+        -- kept empty for the session.
+        if not any then
+            return nil
+        end
+        ranksByName = built
+    end
+
+    return ranksByName[spellName]
+end
+
+--- The same buff under its other name, as KnownRanks gives it: Gift of the
+-- Wild for Mark of the Wild, and the other way round. Nil when there is none.
+function Spells.OtherVersion(spellName)
+    local known = Spells.KnownRanks(spellName)
+    if not (known and known.family) then
+        return nil
+    end
+
+    for _, other in pairs(ranksByName) do
+        if other ~= known and other.family == known.family then
+            return other
+        end
+    end
+    return nil
+end
+
+--- The ranks of `spellName` stronger than `castID`, the rank a button
+-- casts, as a list of IDs; nil when there are none. While one of them is on
+-- somebody, casting that button on them is refused ("A more powerful spell
+-- is already active"). Only for a buff a person carries once: a heal over
+-- time from another caster runs beside one's own.
+--
+-- The buff's other version counts too, compared by the level each rank is
+-- learned at: Gift of the Wild is learned at the level of the Mark it
+-- equals. A group version as strong as the rank cast is listed as well,
+-- since it lasts longer and there is nothing to gain by casting under it.
+function Spells.StrongerRanks(spellName, castID)
+    local known = Spells.KnownRanks(spellName)
+    if not known or not known.exclusive or type(castID) ~= "number" then
+        return nil
+    end
+
+    for position, id in ipairs(known.ids) do
+        if id == castID then
+            local stronger = {}
+            for above = position + 1, #known.ids do
+                stronger[#stronger + 1] = known.ids[above]
+            end
+
+            -- A level of 0 is one the game would not give.
+            local level = known.levels[position]
+            local other = level > 0 and Spells.OtherVersion(spellName) or nil
+            for index, otherID in ipairs(other and other.ids or {}) do
+                local otherLevel = other.levels[index]
+                if otherLevel > level or (other.group and otherLevel == level) then
+                    stronger[#stronger + 1] = otherID
+                end
+            end
+
+            return #stronger > 0 and stronger or nil
+        end
+    end
+
+    return nil
+end
+
 -- How deep to look through a unit's auras. Forty is past anything a party
 -- member carries, and the walk stops at the first gap anyway; the cap only
 -- matters on a client that answers for every index it is asked about.
@@ -1224,6 +1437,18 @@ function Spells.Report(unit, spells)
         add("  %s: %s", spell, remaining
             and string.format("%.0fs%s", remaining, mine and "" or " (not yours)")
             or "no number")
+
+        -- Vanilla's IDs are a first guess on Forever: this says which of
+        -- them the game has confirmed, and so which ranks have numbers.
+        local known = Spells.KnownRanks(spell)
+        if known then
+            add("  %s ranks the game confirms: %d of %d (%s)", spell, #known.ids, known.total,
+                table.concat(known.ids, ", "))
+        end
+        local other = Spells.OtherVersion(spell)
+        if other then
+            add("  %s also counts %s (%s)", spell, other.name, table.concat(other.ids, ", "))
+        end
     end
 
     return lines

@@ -147,6 +147,9 @@ local function makeWidget(kind, parent, template, env)
     -- shows no mouseover highlight, and nothing else about it looks wrong.
     function widget:EnableMouse(value) self.mouseEnabled = value ~= false end
     function widget:EnableMouseWheel() end
+    function widget:SetHitRectInsets(...) self.hitRectInsets = { ... } end
+    function widget:SetScale(value) self.scale = value end
+    function widget:SetAtlas(name) self.atlas = name end
     function widget:SetScrollChild(child) self.scrollChild = child end
     function widget:GetScrollChild() return self.scrollChild end
     -- Driven by a test: env.__mouseOver = someFrame. The real answer depends
@@ -226,6 +229,7 @@ local function makeWidget(kind, parent, template, env)
     function widget:GetStringHeight() return self.stringHeight or 0 end
     function widget:GetName() return self.frameName end
     function widget:GetObjectType() return self.kind end
+    function widget:SetFormattedText(format, ...) self:SetText(string.format(format, ...)) end
     function widget:SetTextColor(r, g, b) self.textColor = { r, g, b } end
     function widget:SetColorTexture(r, g, b, a) self.colorTexture = { r, g, b, a } end
     function widget:SetTexture(value) self.texture = value end
@@ -534,10 +538,28 @@ function stub.newEnv()
             slot.candidateFilters = copy(options.candidateFilters)
             slot.enabled = true
 
+            -- While auras are secret the client closes a slot's frame, and
+            -- what is in it, to addons as soon as initializeFrame is done:
+            --   env.__aurasSecret = true
+            local open = true
+            local createTexture = slot.CreateTexture
+            function slot:CreateTexture(...)
+                local texture = createTexture(self, ...)
+                local setTexture = texture.SetTexture
+                function texture:SetTexture(...)
+                    if env.__aurasSecret and not open then
+                        error("access denied while auras are secret", 2)
+                    end
+                    return setTexture(self, ...)
+                end
+                return texture
+            end
+
             self.slots[key] = slot
             if options.initializeFrame then
                 pcall(options.initializeFrame, slot)
             end
+            open = false
             return slot
         end
 
@@ -706,6 +728,7 @@ function stub.newEnv()
     }
 
     local function unit(id) return env.units[id] end
+    local function u_name(id) return env.units[id] and env.units[id].name end
 
     function env.UnitExists(id) return unit(id) ~= nil end
     function env.UnitName(id) local u = unit(id) return u and u.name end
@@ -716,6 +739,26 @@ function stub.newEnv()
     end
     function env.UnitHealth(id) local u = unit(id) return u and u.health or 0 end
     function env.UnitHealthMax(id) local u = unit(id) return u and u.healthMax or 0 end
+    -- Nobody has mana until a test gives them some:
+    --   env.units.party2.mana, env.units.party2.manaMax = 300, 500
+    -- What they use instead:
+    --   env.units.party1.power = { kind = 1, token = "RAGE", current = 20, max = 100 }
+    function env.UnitPower(id, kind)
+        local u = unit(id)
+        if u and u.power and u.power.kind == kind then return u.power.current end
+        return kind == 0 and u and u.mana or 0
+    end
+    function env.UnitPowerMax(id, kind)
+        local u = unit(id)
+        if u and u.power and u.power.kind == kind then return u.power.max end
+        return kind == 0 and u and u.manaMax or 0
+    end
+    function env.UnitPowerType(id)
+        local u = unit(id)
+        if u and u.power then return u.power.kind, u.power.token end
+        return 0, "MANA"
+    end
+    function env.SetPortraitTexture(texture, id) texture.portraitOf = u_name(id) end
     function env.UnitIsDeadOrGhost(id) local u = unit(id) return u and u.dead or false end
     function env.UnitIsConnected(id) local u = unit(id) return u and u.connected or false end
     function env.UnitInRange(id)
@@ -967,8 +1010,14 @@ function stub.newEnv()
     --   env.__spellIDsByName["Rejuvenation"] = 774
     env.__spellIDsByName = {}
 
+    -- What the game calls a spell, by ID, for any spell the client knows of,
+    -- learned or not; nil for an ID it does not have. Empty by default.
+    --   env.__spellNames[9885] = "Mark of the Wild"
+    env.__spellNames = {}
+
     env.C_Spell = {
         GetSpellTexture = function(name) return env.__spellTextures[name] end,
+        GetSpellName = function(spellID) return env.__spellNames[spellID] end,
         -- The real call accepts a spellID or a name; both __spellIDs and
         -- __spells are checked so this one stub serves CursorSpell's ID
         -- route and Spells.IsKnown's by-name check alike.
@@ -1123,6 +1172,18 @@ function stub.newEnv()
     env.__drivers = {}
 
     function env.IsInRaid() return env.__inRaid end
+
+    --- Test helper: press or let go of Ctrl.
+    env.__ctrl = false
+    function env.IsControlKeyDown() return env.__ctrl end
+    function env.__setCtrl(down)
+        env.__ctrl = down and true or false
+        for _, frame in ipairs(env.__frames) do
+            if frame.registeredEvents.MODIFIER_STATE_CHANGED then
+                frame:Fire("MODIFIER_STATE_CHANGED", "LCTRL", down and 1 or 0)
+            end
+        end
+    end
 
     local CONDITIONS = {
         ["group:raid"] = function() return env.__inRaid end,

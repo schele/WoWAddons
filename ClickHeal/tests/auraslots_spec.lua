@@ -993,3 +993,213 @@ describe("Swiftmend lit by the game while someone carries a Rejuvenation or Regr
         assertFalse(holder:IsShown(), "and it is put away")
     end)
 end)
+
+describe("ranks above the player's own", function()
+    -- Mark of the Wild ranks 1 to 6 learned, at a druid's levels; rank 7,
+    -- learned at 60, is one the player does not have yet. The game names
+    -- all seven, learned or not: the IDs below are what the Forever client
+    -- answered on 2026-12-24.
+    local MARKS = { { 1126, 1 }, { 5232, 10 }, { 6756, 20 }, { 5234, 30 }, { 8907, 40 }, { 9884, 50 } }
+
+    local function withMarks(e)
+        for rank, mark in ipairs(MARKS) do
+            e.__learnRank(rank, "Mark of the Wild", mark[1], mark[2])
+            e.__spellNames[mark[1]] = "Mark of the Wild"
+        end
+        e.__spellNames[9885] = "Mark of the Wild"
+        e.__spellLevels[9885] = 60
+        e.units.player.level = 52
+    end
+
+    local function stronger(row, index)
+        return row.auraStronger and row.auraStronger[index]
+    end
+
+    it("numbers a rank the player has not learned, cast by someone else", function()
+        local ns, env = loggedIn(withMarks)
+        local row = rowWith(ns, env, "player", { "Mark of the Wild" })
+
+        assertTrue(group(row, 1, "other").candidateFilters.includeSpellIDs[9885], "rank 7, under the icon")
+        assertTrue(group(row, 1, "other", "over").candidateFilters.includeSpellIDs[9885], "and over it")
+        assertTrue(group(row, 1, "own").candidateFilters.includeSpellIDs[9884], "rank 6 still")
+    end)
+
+    local function withGift(e)
+        withMarks(e)
+        e.__spellNames[21849], e.__spellLevels[21849] = "Gift of the Wild", 50
+        e.__spellNames[21850], e.__spellLevels[21850] = "Gift of the Wild", 60
+    end
+
+    it("numbers and greys Mark of the Wild for a Gift of the Wild on them", function()
+        -- Alterac Valley, 2026-12-25: a raid buffed with the Gift, no number
+        -- under the Mark, a bright icon, and a refused cast.
+        local ns, env = loggedIn(withGift)
+        local row = rowWith(ns, env, "player", { "Mark of the Wild" })
+
+        local timed = group(row, 1, "other").candidateFilters.includeSpellIDs
+        assertTrue(timed[21849])
+        assertTrue(timed[21850])
+        local grey = row.auraStronger[1].frame.candidateFilters.includeSpellIDs
+        assertTrue(grey[21850], "stronger than rank 6")
+        assertTrue(grey[21849], "as strong as rank 6, and longer")
+        assertTrue(grey[9885], "a stronger Mark still")
+    end)
+
+    it("greys a Gift only for a stronger Mark, never one it equals", function()
+        local ns = loggedIn(withGift)
+        local ids = {}
+        for _, id in ipairs(ns.Spells.StrongerRanks("Gift of the Wild", 21849)) do
+            ids[id] = true
+        end
+
+        assertTrue(ids[9885])
+        assertTrue(ids[21850])
+        assertNil(ids[9884], "the Gift replaces a Mark of its own strength")
+    end)
+
+    it("matches without reading a single buff, as the client now refuses them", function()
+        local ns, env = loggedIn(withMarks)
+        env.C_UnitAuras = nil
+        env.UnitAura = nil
+        local row = rowWith(ns, env, "player", { "Mark of the Wild" })
+        ns.Row.Refresh(row)
+
+        assertTrue(group(row, 1, "other").candidateFilters.includeSpellIDs[9885])
+    end)
+
+    it("leaves out an ID the game names as some other spell", function()
+        local ns, env = loggedIn(function(e)
+            withMarks(e)
+            e.__spellNames[9885] = "Gift of the Wild"
+        end)
+        local row = rowWith(ns, env, "player", { "Mark of the Wild" })
+
+        assertNil(group(row, 1, "other").candidateFilters.includeSpellIDs[9885])
+    end)
+
+    it("greys the icon while a rank above the one the row casts is on them", function()
+        local ns, env = loggedIn(withMarks)
+        local row = rowWith(ns, env, "player", { "Mark of the Wild" })
+        local copy = stronger(row, 1)
+        local button = row.buttons[1]
+
+        assertTrue(copy ~= nil, "Mark of the Wild has a greyed copy")
+        assertEqual("CustomAuraContainerTemplate", copy.container.template)
+        assertEqual("player", copy.container.unit)
+        assertEqual(button, copy.container:GetParent(), "shows, hides and fades with the button")
+        assertEqual("HELPFUL", copy.frame.filterString)
+        assertTrue(copy.frame.enabled)
+        local ids = copy.frame.candidateFilters.includeSpellIDs
+        assertTrue(ids[9885], "rank 7 is stronger than the rank 6 this row casts")
+        assertNil(ids[9884], "rank 6 is the row's own: casting over it works")
+        assertNil(ids[1126], "a lower rank is replaced, not refused")
+        assertNil(copy.frame.candidateFilters.isFromPlayerOrPlayerPet, "whoever cast it")
+        assertEqual(button, copy.frame.allPointsTo, "exactly over the icon")
+        assertFalse(copy.frame.mouseEnabled, "a click goes through to the spell")
+    end)
+
+    it("greys in a battleground, where the game closes the copy's frame at once", function()
+        local ns, env = loggedIn(function(e)
+            withMarks(e)
+            e.__spellTextures["Mark of the Wild"] = 136078
+            e.__aurasSecret = true
+        end)
+        local row = rowWith(ns, env, "player", { "Mark of the Wild" })
+        ns.Row.ApplySpells(row)
+
+        local copy = stronger(row, 1)
+        assertTrue(copy.frame.enabled)
+        assertEqual(136078, copy.texture.texture)
+        assertMatch("Mark of the Wild %(9884%) greys for 9885: on",
+            table.concat(ns.AuraSlots.Report(row), "\n"))
+    end)
+
+    it("builds a new copy there when the button takes another spell", function()
+        local ns, env = loggedIn(function(e)
+            withMarks(e)
+            e.__learnRank(7, "Thorns", 9756, 44)
+            e.__spellNames[9756], e.__spellNames[9910] = "Thorns", "Thorns"
+            e.__spellLevels[9910] = 54
+            e.__spellTextures["Mark of the Wild"] = 136078
+            e.__spellTextures["Thorns"] = 136104
+            e.__aurasSecret = true
+        end)
+        local row = rowWith(ns, env, "player", { "Mark of the Wild" })
+        local old = stronger(row, 1)
+
+        ns.Slots.Set(1, "Thorns")
+        ns.Row.ApplySpells(row)
+
+        local copy = stronger(row, 1)
+        assertEqual(136104, copy.texture.texture, "never the old spell's icon")
+        assertTrue(copy.frame.enabled)
+        assertTrue(copy.frame.candidateFilters.includeSpellIDs[9910])
+        assertFalse(old.container:IsShown())
+    end)
+
+    it("draws the copy grey and dark, as an icon the player cannot pay for", function()
+        local ns, env = loggedIn(function(e)
+            withMarks(e)
+            e.__spellTextures["Mark of the Wild"] = 136078
+        end)
+        local row = rowWith(ns, env, "player", { "Mark of the Wild" })
+        local texture = stronger(row, 1).texture
+        local icon = row.buttons[1].icon
+
+        assertEqual(136078, texture.texture)
+        assertTrue(texture.desaturated)
+        assertEqual(ns.Row.NO_MANA_DIM, texture.vertexColor[1])
+        assertEqual(table.concat(icon.texCoord, " "), table.concat(texture.texCoord, " "), "the same crop")
+    end)
+
+    it("greys a row casting a lower rank for every rank above that one", function()
+        local ns, env = loggedIn(function(e)
+            withMarks(e)
+            e.units.party1.level = 35
+        end)
+        local row = rowWith(ns, env, "party1", { "Mark of the Wild" })
+        local ids = stronger(row, 1).frame.candidateFilters.includeSpellIDs
+
+        assertEqual(8907, helpers.attrs(row.buttons[1]).spell, "rank 5 is the most a level 35 takes")
+        assertTrue(ids[9884], "rank 6, the player's own top rank, is stronger than rank 5")
+        assertTrue(ids[9885])
+        assertNil(ids[8907])
+    end)
+
+    it("greys nothing when the row casts the top rank there is", function()
+        local ns, env = loggedIn(function(e)
+            withMarks(e)
+            e.__learnRank(7, "Mark of the Wild", 9885, 60)
+            e.units.player.level = 60
+        end)
+        local row = rowWith(ns, env, "player", { "Mark of the Wild" })
+        local copy = stronger(row, 1)
+
+        assertTrue(copy == nil or not copy.frame.enabled)
+    end)
+
+    it("never greys a heal over time: two casters' copies run side by side", function()
+        local ns, env = loggedIn(function(e)
+            e.__learnRank(1, "Rejuvenation", 774, 4)
+            e.__spellNames[774] = "Rejuvenation"
+            e.__spellNames[25299] = "Rejuvenation"
+            e.__spellLevels[25299] = 60
+        end)
+        local row = rowWith(ns, env, "player", { "Rejuvenation" })
+
+        assertTrue(group(row, 1, "other").candidateFilters.includeSpellIDs[25299], "it still has its number")
+        local copy = stronger(row, 1)
+        assertTrue(copy == nil or not copy.frame.enabled)
+    end)
+
+    it("has the game read the unit afresh with the rest of the row", function()
+        local ns, env = loggedIn(withMarks)
+        local row = rowWith(ns, env, "player", { "Mark of the Wild" })
+        local container = stronger(row, 1).container
+        local before = container.refreshes
+
+        ns.AuraSlots.Refresh(row)
+
+        assertEqual(before + 1, container.refreshes)
+    end)
+end)

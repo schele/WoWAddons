@@ -738,6 +738,9 @@ ns.RegisterCommand("auras", "Report what the buff timers can read on each unit",
                 (ns.AuraSlots and ns.AuraSlots.Drawn(row))
                     and "drawn by the game (aura container)"
                     or "drawn by ClickHeal"))
+            for _, line in ipairs(ns.AuraSlots and ns.AuraSlots.Report(row) or {}) do
+                ns.Print(line)
+            end
         end
     end
 end)

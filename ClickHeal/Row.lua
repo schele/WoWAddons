@@ -163,8 +163,10 @@ local RANGE_DIM = 0.4
 
 -- How far an icon darkens, on top of going grey, when the player cannot pay
 -- for its spell. The same depth as range: both say "not now", and the grey is
--- what tells this one apart from it.
+-- what tells this one apart from it. Read by AuraSlots, which greys a copy
+-- of an icon by as much while a stronger rank of its buff is on someone.
 local NO_MANA_DIM = 0.4
+Row.NO_MANA_DIM = NO_MANA_DIM
 
 -- How far an icon darkens when its spell needs a buff on the target that is
 -- not there: Swiftmend with no Rejuvenation or Regrowth to consume. Range's
@@ -778,7 +780,15 @@ function Row.ApplySpells(row, ranks)
             -- the timers, the cooldown, range and the dispel blink all ask
             -- about the spell by name.
             button.spellName = spell
-            button:SetAttribute("spell", ns.Spells.RankFor(ranks, spell, level) or spell)
+            local rank = ns.Spells.RankFor(ranks, spell, level)
+            button:SetAttribute("spell", rank or spell)
+
+            -- The rank it casts, by ID either way: a stronger one on the
+            -- person refuses the cast, and AuraSlots greys the icon then.
+            -- Casting by name casts the top rank learned.
+            local learned = ranks[spell]
+            button.castID = rank or (learned and #learned > 0 and learned[#learned].id)
+                or ns.Spells.SpellID(spell)
 
             button.icon:SetTexture(ns.Spells.Texture(spell) or UNKNOWN_ICON)
             button.icon:Show()
@@ -806,6 +816,7 @@ function Row.ApplySpells(row, ranks)
             -- looks pressable and does nothing is the worse failure, and the
             -- buttons after it close up rather than leave a hole.
             button.spellName = nil
+            button.castID = nil
             button:SetAttribute("spell", nil)
             button.icon:Hide()
             button:Hide()
@@ -815,7 +826,7 @@ function Row.ApplySpells(row, ranks)
         -- it will cast: a resurrection left off your own row takes its
         -- slots with it.
         if ns.AuraSlots then
-            ns.AuraSlots.SetSpell(row, index, button.spellName)
+            ns.AuraSlots.SetSpell(row, index, button.spellName, button.castID)
         end
     end
 
