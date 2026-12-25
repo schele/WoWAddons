@@ -6,7 +6,16 @@ local Group = {}
 ns.Group = Group
 
 local PARTY = { "party1", "party2", "party3", "party4" }
-local ROW_GAP = 2
+-- Room for one line of numbers: the time left under a row's icons. A second
+-- copy's number, over the next row's icons, shares that line. Room for both
+-- (30) was tried and spread the rows too far apart.
+local ROW_GAP = ns.Row.TIMER_GAP + ns.Row.TIMER_HEIGHT
+
+--- The gap between two rows: that line of numbers, or more where the unit
+-- frames the rows draw need it to clear each other.
+function Group.RowGap()
+    return math.max(ROW_GAP, ns.Row.FRAME_HEIGHT - ns.Row.HEIGHT)
+end
 
 -- Range has no event. Five times a second is fast enough to be useful and slow
 -- enough to cost nothing; it is the only polling in the addon.
@@ -43,9 +52,9 @@ ns.AddDefaults({
         -- so it goes back to the general case and anyone who wants their own
         -- row hidden can turn it off and have that remembered.
         showSelf = true,
-        -- Off: in a raid, party1-4 are your own subgroup, and a healer told
+        -- On: in a raid, party1-4 are your own subgroup, and a healer told
         -- to look after their group still wants those rows.
-        hideInRaid = false,
+        showInRaid = true,
     },
 })
 
@@ -140,21 +149,53 @@ function Group.Anchor()
     return anchor
 end
 
+-- Whether the anchor stands behind a bar just now, and whether it is being
+-- dragged.
+local anchorInUse = false
+local moving = false
+
+--- Let the anchor take the mouse only while Ctrl is held. It lies under
+-- every row, in all the gaps between the icons, so a click that just missed
+-- one used to pick the whole bar up; and what it takes, the game world does
+-- not get. Never in combat, where the client refuses the change, nor halfway
+-- through a drag, which would then never hear the button let go.
+local function updateGrab()
+    if not anchor or moving or (InCombatLockdown and InCombatLockdown()) then
+        return
+    end
+
+    local grab = anchorInUse and not ns.db.bar.locked
+        and IsControlKeyDown ~= nil and IsControlKeyDown() and true or false
+    anchor:EnableMouse(grab)
+    if not grab then
+        anchor.background:SetAlpha(0)
+    end
+end
+
 local function createAnchor()
     anchor = CreateFrame("Frame", "ClickHealAnchor", UIParent)
     -- Real height comes from Group.Layout, which always runs right after
     -- this (from Build); this starting size only matters for the instant
     -- before that first Layout call.
-    anchor:SetSize(ns.Row.CurrentWidth(), ns.Row.HEIGHT)
+    anchor:SetSize(ns.Row.CurrentWidth("party1"), ns.Row.HEIGHT)
 
     local background = anchor:CreateTexture(nil, "BACKGROUND")
     background:SetAllPoints()
     background:SetColorTexture(1, 1, 1, ANCHOR_BACKDROP_ALPHA)
+    -- Only while it can be dragged, with the cursor on it: the game's own
+    -- party frames have nothing behind them.
+    background:SetAlpha(0)
     anchor.background = background
+    anchor:SetScript("OnEnter", function()
+        background:SetAlpha(1)
+    end)
+    anchor:SetScript("OnLeave", function()
+        background:SetAlpha(0)
+    end)
 
     repositionAnchor()
     anchor:SetMovable(true)
-    anchor:EnableMouse(true)
+    anchor:EnableMouse(false)
     anchor:RegisterForDrag("LeftButton")
 
     anchor:SetScript("OnDragStart", function(self)
@@ -170,15 +211,37 @@ local function createAnchor()
             return
         end
 
+        moving = true
         self:StartMoving()
     end)
 
     anchor:SetScript("OnDragStop", function(self)
+        moving = false
         self:StopMovingOrSizing()
         local point, _, _, x, y = self:GetPoint(1)
         ns.db.anchor.point = point or DEFAULT_ANCHOR.point
         ns.db.anchor.x = x or DEFAULT_ANCHOR.x
         ns.db.anchor.y = y or DEFAULT_ANCHOR.y
+        updateGrab()
+    end)
+
+    local keys = CreateFrame("Frame")
+    keys:RegisterEvent("MODIFIER_STATE_CHANGED")
+    -- The last moment before the client locks the anchor for the fight.
+    keys:RegisterEvent("PLAYER_REGEN_DISABLED")
+    keys:SetScript("OnEvent", function(_, event)
+        if event == "PLAYER_REGEN_DISABLED" then
+            if InCombatLockdown and InCombatLockdown() then
+                return
+            end
+            if moving then
+                anchor:GetScript("OnDragStop")(anchor)
+            end
+            anchor:EnableMouse(false)
+            anchor.background:SetAlpha(0)
+            return
+        end
+        updateGrab()
     end)
 
     partyHolder = CreateFrame("Frame", "ClickHealPartyRows", anchor)
@@ -294,11 +357,16 @@ local function scheduleRelayout()
     end)
 end
 
+local function hangRow(row, frame)
+    row:SetPoint("LEFT", frame, "RIGHT", ns.db.bar.attachX, ns.db.bar.attachY)
+end
+
 --- Hang each row off its unit's own Blizzard frame. Returns true if some
 -- frame was missing and the layout is worth repeating.
 local function layoutAttached()
     anchor.background:Hide()
-    anchor:EnableMouse(false)
+    anchorInUse = false
+    updateGrab()
 
     local missing = false
     local y = 0
@@ -311,9 +379,7 @@ local function layoutAttached()
             row:ClearAllPoints()
 
             if frame then
-                row:SetPoint(
-                    "LEFT", frame, "RIGHT", ns.db.bar.attachX, ns.db.bar.attachY
-                )
+                hangRow(row, frame)
             else
                 -- Not skipped. A row is given no point at all when it is
                 -- built -- Layout is what places it -- and a frame with no
@@ -323,7 +389,7 @@ local function layoutAttached()
                 -- RegisterUnitWatch keeps it hidden anyway unless the unit
                 -- is really there.
                 row:SetPoint("TOPLEFT", anchor, "TOPLEFT", 0, y)
-                y = y - (ns.Row.HEIGHT + ROW_GAP)
+                y = y - (ns.Row.HEIGHT + Group.RowGap())
                 missing = true
             end
         end
@@ -336,7 +402,7 @@ end
 -- applyRaidDriver (further down) has the game do the hiding; this is for the
 -- bar's stacking, which must not keep a slot for a row nobody can see.
 local function partyHiddenInRaid()
-    if not (ns.db.bar.hideInRaid and IsInRaid) then
+    if ns.db.bar.showInRaid or not IsInRaid then
         return false
     end
     return ns.Guarded(function() return not not IsInRaid() end, false)
@@ -347,7 +413,12 @@ function Group.Layout()
         return
     end
 
-    if ns.Row.Attached() then
+    -- In a raid the party's rows may be asked to stand on the bar while your
+    -- own stays on your frame: attached, but only for you.
+    local attached = ns.Row.Attached()
+    local onlyYours = attached and ns.Row.RaidBlock()
+
+    if attached and not onlyYours then
         if layoutAttached() then
             scheduleRelayout()
         else
@@ -358,11 +429,10 @@ function Group.Layout()
         return
     end
 
-    -- The drag handle only means anything on our own bar, and the attached
-    -- layout may have just put it away. The backdrop is decided below
-    -- instead, once the stack has been counted: it depends on what got
-    -- placed, which is not known yet.
-    anchor:EnableMouse(true)
+    if onlyYours and rows.player then
+        rows.player:ClearAllPoints()
+        hangRow(rows.player, ns.Anchors.For("player"))
+    end
 
     local y = 0
     local placed = 0
@@ -374,10 +444,11 @@ function Group.Layout()
         -- a raid may be hidden, so giving either a slot in the stack would
         -- leave a gap the height of a row.
         if row and ns.Row.Exists(unit) and not ns.Row.Suppressed(unit)
-            and not (partyHidden and unit ~= "player") then
+            and not (partyHidden and unit ~= "player")
+            and not (onlyYours and unit == "player") then
             row:ClearAllPoints()
             row:SetPoint("TOPLEFT", anchor, "TOPLEFT", 0, y)
-            y = y - (ns.Row.HEIGHT + ROW_GAP)
+            y = y - (ns.Row.HEIGHT + Group.RowGap())
             placed = placed + 1
         end
     end
@@ -390,9 +461,18 @@ function Group.Layout()
     -- anchor is the visible backdrop as well as the drag handle, so sized to
     -- the maximum it would trail empty space past the last icon.
     anchor:SetSize(
-        ns.Row.CurrentWidth(),
-        rowCount * ns.Row.HEIGHT + (rowCount - 1) * ROW_GAP
+        ns.Row.CurrentWidth("party1"),
+        rowCount * ns.Row.HEIGHT + (rowCount - 1) * Group.RowGap()
     )
+
+    -- The unit frames are taller than a row, so the first and the last stand
+    -- out over the anchor's ends. The part that can be grabbed, and the
+    -- backdrop, reach as far as they do.
+    local over = math.max(0, (ns.Row.FRAME_HEIGHT - ns.Row.HEIGHT) / 2)
+    anchor:SetHitRectInsets(0, 0, -over, -over)
+    anchor.background:ClearAllPoints()
+    anchor.background:SetPoint("TOPLEFT", 0, over)
+    anchor.background:SetPoint("BOTTOMRIGHT", 0, -over)
 
     -- rowCount holds the anchor at one row's height even when it stacked
     -- nothing, so that there is still something to grab. The backdrop must
@@ -400,6 +480,12 @@ function Group.Layout()
     -- rectangle sitting in the middle of the screen holding nothing, which
     -- reads as a stray texture rather than as a drag handle.
     anchor.background:SetShown(placed > 0)
+
+    -- The attached layout may have put the drag handle away. It comes back
+    -- with the bar, except where the bar is only the party's and nobody else
+    -- is in your raid group: an unseen strip would just swallow clicks.
+    anchorInUse = placed > 0 or not onlyYours
+    updateGrab()
 end
 
 function Group.RefreshAll()
@@ -459,6 +545,8 @@ watcher:RegisterEvent("PLAYER_ENTERING_WORLD")
 watcher:RegisterEvent("SPELL_UPDATE_COOLDOWN")
 watcher:RegisterEvent("SPELLS_CHANGED")
 watcher:RegisterEvent("UNIT_LEVEL")
+watcher:RegisterEvent("UNIT_PORTRAIT_UPDATE")
+watcher:RegisterEvent("PORTRAITS_UPDATED")
 
 watcher:SetScript("OnEvent", function(_, event, unit)
     if event == "UNIT_LEVEL" then
@@ -467,6 +555,15 @@ watcher:SetScript("OnEvent", function(_, event, unit)
         -- row is for; ApplyAll holds it for the fight to end.
         if rows[unit] then
             Group.ApplyAll()
+        end
+        return
+    end
+
+    if event == "UNIT_PORTRAIT_UPDATE" or event == "PORTRAITS_UPDATED" then
+        for rowUnit, row in pairs(rows) do
+            if not unit or unit == rowUnit then
+                ns.Row.RefreshPortrait(row)
+            end
         end
         return
     end
@@ -489,6 +586,9 @@ watcher:SetScript("OnEvent", function(_, event, unit)
     if event == "GROUP_ROSTER_UPDATE" or event == "PLAYER_ENTERING_WORLD" then
         -- Names and classes change wholesale, so no single row is enough.
         Group.RefreshAll()
+        for _, row in pairs(rows) do
+            ns.Row.RefreshPortrait(row)
+        end
 
         -- So do the people behind each unit token, and the game's aura
         -- containers only re-read a unit when one of its auras changes.
@@ -521,13 +621,17 @@ function Group.Pending()
     return pending
 end
 
--- In a raid the party's rows go on hanging off whatever frames the game
--- gives party1-4, which sit among the raid frames, over the other groups'
--- names. Your own row stays beside your own frame, out of their way.
+-- In a raid the game puts its party frames away, and rows hanging off them
+-- end up in one pile, four people's icons on one spot with no names (Alterac
+-- Valley, 2026-12-25). Your own row stays beside your own frame.
 local RAID_DRIVER = "[group:raid] hide; show"
 local raidDriven = false
 
---- Hide the party's rows in a raid, when the player has asked for that.
+--- Hide the party's rows in a raid: when the player does not want them
+-- there, and whenever they hang off Blizzard's party frames. The block asked for with
+-- "Show my party in a raid" is on the bar instead, so it lifts the driver; a
+-- raid formed mid-fight, before the rows can be moved there, hides them until
+-- the fight ends rather than piling them up.
 --
 -- A state driver rather than a check in Layout: the game's secure code
 -- judges it, so a group turning into a raid mid-fight hides the rows there
@@ -537,7 +641,8 @@ local raidDriven = false
 -- row, hanging under the anchor instead, is untouched. Registering it is a
 -- secure write like any other, so only ApplyAll calls this, out of combat.
 local function applyRaidDriver()
-    local wanted = (ns.db.bar.hideInRaid and RegisterStateDriver) and true or false
+    local onPartyFrames = ns.Row.Attached() and not ns.Row.RaidBlock()
+    local wanted = RegisterStateDriver ~= nil and (not ns.db.bar.showInRaid or onPartyFrames)
     if wanted == raidDriven then
         return
     end
@@ -604,6 +709,13 @@ combatWatcher:SetScript("OnEvent", runPending)
 ns.OnLogin(function()
     local _, class = UnitClass("player")
     ns.Slots.Seed(class)
+
+    -- Up to 0.4.4 the switch was the other way round, "Hide the party's icons
+    -- in a raid".
+    if ns.db.bar.hideInRaid then
+        ns.db.bar.showInRaid = false
+    end
+    ns.db.bar.hideInRaid = nil
 
     -- Build arms pending itself when combat holds it, so there is nothing
     -- left to queue here: a deferred build already guarantees the apply and
@@ -758,11 +870,11 @@ ns.RegisterSetting({
 
 ns.RegisterSetting({
     store = "bar",
-    key = "hideInRaid",
+    key = "showInRaid",
     type = "checkbox",
     column = "right",
-    name = "Hide the party's icons in a raid",
-    tooltip = "Your group's rows leave the screen while you are in a raid, and come back when the group is a party again -- mid-fight too. Your own row stays. Off, a raid shows the rows for your own group.",
+    name = "Show my party in a raid",
+    tooltip = "In a raid, your own raid group stands in a block of its own: portraits, names, health, mana and spell buttons. Hold Ctrl and drag it where you want it. A raid formed mid-fight gets the block when the fight ends. Off, a raid shows your own row only.",
     onChange = function()
         if ns.Group then ns.Group.ApplyAll() end
     end,

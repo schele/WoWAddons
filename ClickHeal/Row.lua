@@ -7,8 +7,24 @@ local addonName, ns = ...
 local Row = {}
 ns.Row = Row
 
-local NAME_WIDTH = 70
-local BAR_WIDTH = 120
+-- The unit frame a row on ClickHeal's own bar draws: Blizzard's party frame,
+-- from its own art. Its size and every place in it are the ones Blizzard
+-- gives them on Forever (PartyMemberFrameTemplate, and the Camelot
+-- PartyMemberFrame.lua), so the pieces meet as they do there. A little bigger
+-- than Blizzard's, to have room for both numbers on a bar.
+local FRAME_WIDTH = 120
+local FRAME_BOX = 53
+local FRAME_SCALE = 1.1
+local FRAME_ART = "UI-HUD-UnitFrame-Party-PortraitOn"
+local PORTRAIT = { x = 7, y = -6, size = 37 }
+local NAME = { x = 48, y = -7, width = 66, height = 12 }
+local HEALTH = { x = 47, y = -20, width = 70, height = 10, maskX = 17, maskY = -17 }
+local POWER = { x = 44, y = -31, width = 74, height = 7, maskX = 16, maskY = -26 }
+-- "7240 / 7248" in the bars' font is wider than the bar at full size.
+local AMOUNT_SCALE = 0.76
+
+-- What Group leaves for each of these frames, top to top.
+Row.FRAME_HEIGHT = 54
 -- Blizzard's own action buttons are 36; this is smaller because five rows of
 -- these stack beside five unit frames rather than sitting alone at the foot
 -- of the screen. The bounds are what a spell icon still reads at, and what
@@ -80,10 +96,10 @@ Row.HOVER_SIDES = HOVER_SIDES
 -- restates it as a literal stops agreeing the moment it changes.
 Row.BUTTON_GAP = BUTTON_GAP
 
--- Where the button strip begins: past the name, the bar, and a PADDING gap
--- after each. Create and WIDTH both anchor on this so they cannot drift
+-- Where the button strip begins: past the unit frame and a gap. Create and
+-- WIDTH both anchor on this so they cannot drift
 -- apart the way they did when WIDTH counted its own, separate offset.
-local BUTTONS_START = NAME_WIDTH + BAR_WIDTH + PADDING * 3
+local BUTTONS_START = math.ceil(FRAME_WIDTH * FRAME_SCALE) + PADDING * 2
 
 
 
@@ -95,11 +111,28 @@ local BUTTONS_START = NAME_WIDTH + BAR_WIDTH + PADDING * 3
 -- frames that raid-style party frames or a unit-frame addon have taken away,
 -- so the answer is no whenever they are gone, and everything downstream --
 -- widths, button offsets, Group's layout -- follows from this one question.
-function Row.Attached()
+--
+-- With a unit, the answer for that unit's row alone: in a raid the party's
+-- rows can stand in a block of their own while yours stays on your frame.
+function Row.Attached(unit)
     if not (ns.db and ns.db.bar and ns.db.bar.attached) then
         return false
     end
+    if unit and unit ~= "player" and Row.RaidBlock() then
+        return false
+    end
     return ns.Anchors.Available()
+end
+
+--- Whether the party's rows are to stand on ClickHeal's own bar right now,
+-- names and health included, because the player asked to see them in a raid
+-- and is in one. The game's party frames, which would show both, are for a
+-- party.
+function Row.RaidBlock()
+    if not (ns.db and ns.db.bar and ns.db.bar.showInRaid and IsInRaid) then
+        return false
+    end
+    return ns.Guarded(function() return not not IsInRaid() end, false)
 end
 
 --- Whether this unit's row is switched off, buttons and all.
@@ -122,15 +155,15 @@ end
 -- Where the button strip begins inside a row. Attached, Blizzard's frame is
 -- already showing the name and health, so ours are hidden and there is
 -- nothing for the buttons to start after.
-local function buttonsStart()
-    return Row.Attached() and 0 or BUTTONS_START
+local function buttonsStart(unit)
+    return Row.Attached(unit) and 0 or BUTTONS_START
 end
 
 --- How wide a row must be to carry `count` buttons: everything up to the
 -- button strip, then the strip. It reaches the last button's right edge and
 -- no further -- there is no gap after the final button, only between two.
-local function widthFor(count)
-    local start = buttonsStart()
+local function widthFor(count, unit)
+    local start = buttonsStart(unit)
     if count < 1 then
         -- Never zero: a row with no buttons is hidden anyway, and a frame
         -- sized zero is a thing the client has opinions about.
@@ -233,9 +266,9 @@ function Row.VisibleCount()
     return shown
 end
 
---- How wide a row measures as things currently stand.
-function Row.CurrentWidth()
-    return widthFor(Row.VisibleCount())
+--- How wide `unit`'s row measures as things currently stand.
+function Row.CurrentWidth(unit)
+    return widthFor(Row.VisibleCount(), unit)
 end
 
 --- Store a spell in a slot and apply it -- the body shared by a drag-and-drop
@@ -412,33 +445,199 @@ ns.RegisterCommand("debug", "Trace what happens when a button is clicked", funct
         or "Click tracing off.")
 end)
 
+-- Enum.PowerType.Mana, named in case the enum is missing.
+local MANA = (Enum and Enum.PowerType and Enum.PowerType.Mana) or 0
+
+-- What a power bar can show, by the game's own token: the number to ask for
+-- it by, its name in Blizzard's art, and a colour for a client without that.
+local POWERS = {
+    MANA = { kind = MANA, art = "Mana", colour = { 0.2, 0.4, 1 } },
+    RAGE = { kind = 1, art = "Rage", colour = { 0.8, 0.1, 0.1 } },
+    ENERGY = { kind = 3, art = "Energy", colour = { 0.9, 0.8, 0.1 } },
+}
+
+-- Asked only when the client will not say what someone uses.
+local CLASS_POWERS = { WARRIOR = POWERS.RAGE, ROGUE = POWERS.ENERGY }
+
+--- Whether the client has an atlas by this name: a missing one draws nothing.
+local function hasAtlas(name)
+    return ns.Guarded(function()
+        return C_Texture.GetAtlasInfo(name) ~= nil
+    end, false)
+end
+
+--- Fill `bar` with Blizzard's art, or with a plain texture in `colour`.
+local function paintBar(bar, atlas, colour)
+    if hasAtlas(atlas) then
+        bar:SetStatusBarTexture(atlas)
+        bar:SetStatusBarColor(1, 1, 1)
+    else
+        -- A StatusBar with no texture draws nothing at all. This is
+        -- Blizzard's own default one.
+        bar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
+        bar:SetStatusBarColor(colour[1], colour[2], colour[3])
+    end
+end
+
+--- A frame `above` levels over `parent`. Guarded: a client that will not
+-- give the level leaves the one it chose.
+local function layer(kind, parent, above)
+    local frame = CreateFrame(kind, nil, parent)
+    ns.Guarded(function()
+        frame:SetFrameLevel(parent:GetFrameLevel() + above)
+    end)
+    return frame
+end
+
+--- A bar at `place` in the unit frame, with its number on `top`.
+local function createBar(unitFrame, top, place, above)
+    local bar = layer("StatusBar", unitFrame, above)
+    bar:SetPoint("TOPLEFT", unitFrame, "TOPLEFT", place.x, place.y)
+    bar:SetSize(place.width, place.height)
+    bar:SetMinMaxValues(0, 1)
+    bar:SetValue(1)
+
+    -- The font of the numbers on the game's own unit frames.
+    bar.text = top:CreateFontString(nil, "OVERLAY", "TextStatusBarText")
+    bar.text:SetPoint("CENTER", bar, "CENTER")
+    ns.Guarded(function()
+        bar.text:SetTextScale(AMOUNT_SCALE)
+    end)
+    return bar
+end
+
+--- Round `texture` off with a mask from Blizzard's art. Left square where
+-- the client has no such art or refuses.
+local function maskWith(owner, texture, atlas, place)
+    if not hasAtlas(atlas) then
+        return
+    end
+    ns.Guarded(function()
+        local mask = owner:CreateMaskTexture()
+        mask:SetAtlas(atlas, true)
+        place(mask)
+        texture:AddMaskTexture(mask)
+    end)
+end
+
+--- Draw Blizzard's party frame on `row`: a round portrait, the name over a
+-- green health bar, and a power bar under it.
+--
+-- In Blizzard's own order, from the back: the portrait, the frame's art over
+-- its edge, both bars over the art, cut to its shape, and the words on top.
+-- The art is dark where the bars go: over the health bar it dimmed the green.
+local function createUnitFrame(row)
+    local unitFrame = CreateFrame("Frame", nil, row)
+    unitFrame:SetSize(FRAME_WIDTH, FRAME_BOX)
+    unitFrame:SetScale(FRAME_SCALE)
+    unitFrame:SetPoint("LEFT", row, "LEFT", 0, 0)
+    row.unitFrame = unitFrame
+
+    local top = layer("Frame", unitFrame, 4)
+    top:SetAllPoints(unitFrame)
+
+    row.portrait = unitFrame:CreateTexture(nil, "BACKGROUND")
+    row.portrait:SetPoint("TOPLEFT", PORTRAIT.x, PORTRAIT.y)
+    row.portrait:SetSize(PORTRAIT.size, PORTRAIT.size)
+    maskWith(unitFrame, row.portrait, "CircleMask", function(mask)
+        mask:SetAllPoints(row.portrait)
+    end)
+
+    row.health = createBar(unitFrame, top, HEALTH, 3)
+    paintBar(row.health, FRAME_ART .. "-Bar-Health", { 0.1, 0.7, 0.1 })
+    maskWith(row.health, row.health:GetStatusBarTexture(), FRAME_ART .. "-Bar-Health-Mask", function(mask)
+        mask:SetPoint("TOPLEFT", unitFrame, "TOPLEFT", HEALTH.maskX, HEALTH.maskY)
+    end)
+
+    local art = layer("Frame", unitFrame, 2)
+    art:SetAllPoints(unitFrame)
+    row.art = art:CreateTexture(nil, "ARTWORK")
+    row.art:SetPoint("TOPLEFT", 1, -2)
+    if hasAtlas(FRAME_ART) then
+        row.art:SetAtlas(FRAME_ART, true)
+    end
+
+    row.power = createBar(unitFrame, top, POWER, 3)
+    paintBar(row.power, FRAME_ART .. "-Bar-Mana", POWERS.MANA.colour)
+    row.power.shows = POWERS.MANA
+    maskWith(row.power, row.power:GetStatusBarTexture(), FRAME_ART .. "-Bar-Mana-Mask", function(mask)
+        mask:SetPoint("TOPLEFT", unitFrame, "TOPLEFT", POWER.maskX, POWER.maskY)
+    end)
+
+    row.name = top:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    row.name:SetPoint("TOPLEFT", NAME.x, NAME.y)
+    row.name:SetSize(NAME.width, NAME.height)
+    row.name:SetJustifyH("LEFT")
+end
+
+--- Draw the face of whoever stands in the row now. On its own, not in
+-- Refresh: a portrait is redrawn whole, and Refresh runs five times a second.
+function Row.RefreshPortrait(row)
+    if SetPortraitTexture and Row.Exists(row.unit) then
+        ns.Guarded(function()
+            SetPortraitTexture(row.portrait, row.unit)
+        end)
+    end
+end
+
+--- Write "current / maximum" on a bar. Handed straight to the widget, which
+-- takes numbers the client keeps secret; one that refuses leaves it blank.
+local function writeAmount(bar, current, maximum)
+    if not pcall(bar.text.SetFormattedText, bar.text, "%d / %d", current, maximum) then
+        bar.text:SetText("")
+    end
+end
+
+--- What `unit`'s power bar shows: mana for anyone who has any, a druid in
+-- Bear Form too, since that is what a healer wants to know; and what they
+-- use instead for a warrior or a rogue.
+local function powerOf(unit)
+    local _, class = UnitClass(unit)
+    local byClass = CLASS_POWERS[class] or POWERS.MANA
+
+    local hasMana = ns.Guarded(function()
+        return UnitPowerMax(unit, MANA) > 0
+    end, byClass == POWERS.MANA)
+    if hasMana then
+        return POWERS.MANA
+    end
+
+    return ns.Guarded(function()
+        local _, token = UnitPowerType(unit)
+        return token ~= "MANA" and POWERS[token] or byClass
+    end, byClass)
+end
+
+--- Fill the power bar.
+local function refreshPower(row)
+    local unit, bar = row.unit, row.power
+    local power = powerOf(unit)
+    if bar.shows ~= power then
+        bar.shows = power
+        paintBar(bar, FRAME_ART .. "-Bar-" .. power.art, power.colour)
+    end
+
+    -- Whatever the client refuses, an empty bar beats a refresh that stops.
+    bar.text:SetText("")
+    ns.Guarded(function()
+        local current, maximum = UnitPower(unit, power.kind), UnitPowerMax(unit, power.kind)
+        bar:SetMinMaxValues(0, maximum)
+        bar:SetValue(current)
+        writeAmount(bar, current, maximum)
+    end)
+end
+
 --- Build one unit's row. Called once per unit, at login, out of combat.
 function Row.Create(unit, parent)
     local row = CreateFrame("Frame", "ClickHealRow" .. unit, parent)
-    row:SetSize(Row.CurrentWidth(), Row.HEIGHT)
+    row:SetSize(Row.CurrentWidth(unit), Row.HEIGHT)
     row.unit = unit
 
     -- Blizzard decides whether this row is on screen, via RegisterUnitWatch,
     -- and it reads the unit from here. Group makes that call.
     row:SetAttribute("unit", unit)
 
-    row.name = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    row.name:SetPoint("LEFT", PADDING, 0)
-    row.name:SetWidth(NAME_WIDTH)
-    row.name:SetJustifyH("LEFT")
-
-    row.health = CreateFrame("StatusBar", nil, row)
-    row.health:SetPoint("LEFT", NAME_WIDTH + PADDING * 2, 0)
-    row.health:SetSize(BAR_WIDTH, Row.HEIGHT - 6)
-    -- A StatusBar with no texture draws nothing at all: Row.Refresh's
-    -- SetStatusBarColor would be tinting a bar nobody can see. ForeverPanel
-    -- paints its own bars from plain textures rather than a StatusBar
-    -- widget, so there is no in-repo StatusBar to copy; this is Blizzard's
-    -- own default health-bar texture, the standard choice absent a reason
-    -- to hand-roll art.
-    row.health:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
-    row.health:SetMinMaxValues(0, 1)
-    row.health:SetValue(1)
+    createUnitFrame(row)
 
     row.buttons = {}
 
@@ -455,7 +654,7 @@ function Row.Create(unit, parent)
         button:SetSize(buttonSize(), buttonSize())
         button:SetPoint(
             "LEFT",
-            buttonsStart() + (index - 1) * (buttonSize() + BUTTON_GAP),
+            buttonsStart(unit) + (index - 1) * (buttonSize() + BUTTON_GAP),
             0
         )
         -- Both edges, and the press is the one that matters. Registered for
@@ -732,18 +931,16 @@ function Row.ApplySpells(row, ranks)
     -- the same reason every other write in this function is: ApplySpells
     -- runs out of combat only, and resizing a secure button is refused in it.
     row:SetHeight(Row.HEIGHT)
-    row.health:SetHeight(math.max(Row.HEIGHT - 6, 1))
 
     -- Attached, Blizzard's frame is already showing this unit's name and
     -- health, so drawing ours would put a second copy of each right beside
     -- the first. Done here rather than at creation so the layout can change
     -- without rebuilding the rows -- which would be impossible in combat.
-    if Row.Attached() then
-        row.name:Hide()
-        row.health:Hide()
+    if Row.Attached(row.unit) then
+        row.unitFrame:Hide()
     else
-        row.name:Show()
-        row.health:Show()
+        row.unitFrame:Show()
+        Row.RefreshPortrait(row)
     end
 
     for index = 1, ns.Slots.MAX do
@@ -803,7 +1000,7 @@ function Row.ApplySpells(row, ranks)
             button:ClearAllPoints()
             button:SetPoint(
                 "LEFT",
-                buttonsStart() + shown * (size + BUTTON_GAP),
+                buttonsStart(row.unit) + shown * (size + BUTTON_GAP),
                 0
             )
             shown = shown + 1
@@ -834,7 +1031,7 @@ function Row.ApplySpells(row, ranks)
     -- where the last button does. Safe for the same reason every other
     -- write here is: ApplySpells only ever runs out of combat, and resizing
     -- a frame the client is watching is refused in it.
-    row:SetWidth(widthFor(shown))
+    row:SetWidth(widthFor(shown, row.unit))
 
     -- A button that just took a new spell, or lost its spell, must not wear
     -- the old one's cover until the next refresh comes round: a cover left on
@@ -912,8 +1109,7 @@ end
 -- everything goes back to full, and the row's own fade does the rest.
 local function fadeAllButRaising(row, raisable)
     local rest = raisable and DIM or 1
-    row.name:SetAlpha(rest)
-    row.health:SetAlpha(rest)
+    row.unitFrame:SetAlpha(rest)
 
     for index = 1, ns.Slots.MAX do
         local button = row.buttons[index]
@@ -1201,7 +1397,6 @@ function Row.Refresh(row)
     local color = class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
     if color then
         row.name:SetTextColor(color.r, color.g, color.b)
-        row.health:SetStatusBarColor(color.r, color.g, color.b)
     end
 
     -- UnitHealth's secret return is fine to pass straight to SetValue below
@@ -1217,6 +1412,11 @@ function Row.Refresh(row)
     end, 1)
     row.health:SetMinMaxValues(0, healthMax)
     row.health:SetValue(health)
+    row.health.text:SetText("")
+    guarded(function()
+        writeAmount(row.health, health, UnitHealthMax(unit) or 0)
+    end)
+    refreshPower(row)
 
     -- Clicking a heal on someone dead, offline or out of range burns a global
     -- cooldown and gives nothing back. Fading the row is the cheapest way to

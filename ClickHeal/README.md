@@ -22,7 +22,10 @@ sits beside the person it casts on:
 
 If your UI has no party frames to hang from — raid-style party frames replace
 them, and so do most unit-frame addons — ClickHeal falls back to a bar of its
-own, which draws the names and health itself and can be dragged anywhere:
+own, which draws the unit frames itself, in the look of the game's own party
+frames: portrait, name, health and mana with their numbers, and rage or energy
+for a warrior or rogue. Hold Ctrl and drag it anywhere; a pale backdrop shows
+where to grab it while you hold Ctrl over it:
 
 ```
  Skyler    ████████░░   [Reju][ MW ]
@@ -89,6 +92,21 @@ button still clicks. WoW Forever does not let addons read buffs in combat, so
 there the game itself lights the icon, through the same frames that draw the
 timers.
 
+A buff goes grey and dark on anyone already carrying a stronger rank of it,
+as an icon you cannot pay for does: your Mark of the Wild rank 6 over a
+druid of 60's rank 7 only gets "A more powerful spell is already active".
+A row casting a lower rank, for someone too low for your top one, greys for
+every rank above that one. The group version counts as the same buff: a Gift
+of the Wild at least as strong as your Mark greys it, and its time shows under
+the icon. Prayer of Fortitude, Arcane Brilliance, the greater blessings and
+the rest work the same way. It goes for buffs a person carries once,
+whoever cast them -- Mark of the Wild, Thorns, Fortitude, Arcane Intellect,
+the blessings and their like -- and never for a heal over time, since
+another druid's Rejuvenation runs beside yours. The game does the watching,
+through the same frames, so it greys in combat too. The button still clicks,
+since the game lets no addon block a click by what buffs someone has: clicking
+it in Cat Form takes you out of the form, and then the cast is refused. A client without those frames greys nothing.
+
 Under each icon is how long your own copy of that spell has left on that
 person — 7 s of Rejuvenation ticking down on one party member, 38 m of Mark of
 the Wild on another. Blank means nobody has it on them, which is the signal to
@@ -104,6 +122,13 @@ for a wasted global cooldown — but two druids' Rejuvenations run on the same
 target independently, so a white 7s that turned out to be another druid's
 would be a heal you thought you had. Grey says "it is covered, and not by
 you".
+
+Every rank counts, the ones you have not learned too: a druid of 60's Mark
+of the Wild has its number on your row at 52. ClickHeal carries the spell
+IDs of every rank of the buffs it offers, which are vanilla's, and uses one
+only once the game names it as that spell, so an ID Forever changed is left
+out rather than matching the wrong buff. `/ch auras` lists the ranks the
+game has confirmed for each button.
 
 A buff can be on someone twice: two druids' Rejuvenations, or two of your
 own. Each copy runs out on its own, so each gets a number: the first under
@@ -279,8 +304,8 @@ on the account.
 | Show my own icons | On by default. Turn it off to keep the party's icons and drop the row beside your own frame. A spell only for yourself, like Frost Armor, shows on that row and nowhere else |
 | Put my row at the bottom | Whether you sit above the party or below it. Only affects the bar — attached, the unit frames decide the order |
 | Spells | Saved for this character. One row per slot. Type a spell's name, or assign it from a row's button instead — drag a spell onto one, or click it up in the spellbook and click the button (see "Icons, and assigning spells" above) |
-| Lock the frame | Stops the bar being dragged by accident. Only affects the bar |
-| Hide the party's icons in a raid | Off by default. Takes the party's rows off the screen while you are in a raid and puts them back when the group is a party again; your own row stays. The game does the hiding, so it happens mid-fight too |
+| Lock the frame | Stops the bar being dragged, with Ctrl held too. Only affects the bar |
+| Show my party in a raid | On by default. In a raid, your own raid group stands in a block of its own, with a unit frame and spell buttons for each person, which you move by holding Ctrl and dragging. Your own row stays beside your frame. Off, a raid shows your own row only, and the party's come back when the group is a party again |
 | Show my mana in Bear and Cat Form | On by default. A mana bar under your rage or energy bar, as wide as it, whenever that bar shows something other than mana, so you can see whether you can shift out and heal. Hidden in caster form, where Blizzard's own bar already shows mana |
 
 Slots are seeded with a starting set the first time you log in, for four
@@ -310,11 +335,23 @@ buttons — taller than a screen stacked, wider than one in columns. It needs
 its own layout, decided by someone who is raiding.
 
 What a raid does get is your own group. In a raid the game's party1 to
-party4 are the people in your subgroup, so their rows go on showing, beside
-whatever frames the game gives them — which can land them among the raid
-frames, over the other groups' names. **Hide the party's icons in a raid**
-takes those rows away for as long as you are in one and leaves your own,
-which sits beside your own frame, out of the raid's way.
+party4 are the people in your subgroup, so ClickHeal can still heal them. The
+game puts its party frames away in a raid, though, so there is nothing for
+icons to sit beside.
+
+**Show my party in a raid** gathers them in a block of their own instead,
+with a unit frame like the game's own beside each person's buttons:
+
+```
+ Anna      ████████░░   [Reju][ MW ]
+ Bertil    ████░░░░░░   [Reju][ MW ]
+```
+
+Hold Ctrl and drag it where you want it; **Lock the frame** and `/ch reset` work on it. The
+game does not let addons move these buttons in combat, so when a party turns
+into a raid mid-fight the block appears once the fight ends.
+
+Turn it off and a raid shows your own row only.
 
 ## Tests
 

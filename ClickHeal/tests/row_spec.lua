@@ -633,12 +633,85 @@ describe("refreshing a row", function()
         assertEqual(30, row.health:GetValue())
     end)
 
-    it("colours the bar by class", function()
+    it("writes the hit points on the health bar", function()
         local ns, env = loggedIn()
+        env.units.party1.health = 30
+        env.units.party1.healthMax = 120
+        local row = ns.Row.Create("party1", env.UIParent)
+
+        ns.Row.Refresh(row)
+        assertEqual("30 / 120", row.health.text:GetText())
+    end)
+
+    it("shows mana, with its number, under the health bar", function()
+        local ns, env = loggedIn()
+        env.units.party2.mana, env.units.party2.manaMax = 300, 500
         local row = ns.Row.Create("party2", env.UIParent)
 
         ns.Row.Refresh(row)
-        assertTrue(row.health.barColor ~= nil, "a mage bar is a mage colour")
+        assertEqual(300, row.power:GetValue())
+        assertEqual("300 / 500", row.power.text:GetText())
+    end)
+
+    it("shows rage or energy for someone without mana, health as tall as ever", function()
+        local ns, env = loggedIn()
+        env.C_Texture = { GetAtlasInfo = function() return {} end }
+        env.units.party1.power = { kind = 1, token = "RAGE", current = 20, max = 100 }
+        local warrior = ns.Row.Create("party1", env.UIParent)
+        local mage = ns.Row.Create("party2", env.UIParent)
+
+        ns.Row.Refresh(warrior)
+        ns.Row.Refresh(mage)
+        assertEqual("20 / 100", warrior.power.text:GetText())
+        assertEqual("UI-HUD-UnitFrame-Party-PortraitOn-Bar-Rage", warrior.power:GetStatusBarTexture())
+        assertEqual(mage.health:GetHeight(), warrior.health:GetHeight())
+
+        env.units.party1.power = { kind = 3, token = "ENERGY", current = 60, max = 100 }
+        ns.Row.Refresh(warrior)
+        assertEqual("UI-HUD-UnitFrame-Party-PortraitOn-Bar-Energy", warrior.power:GetStatusBarTexture())
+    end)
+
+    it("shows a druid's mana in Bear Form, not the rage", function()
+        local ns, env = loggedIn()
+        env.units.player.mana, env.units.player.manaMax = 300, 500
+        env.units.player.power = { kind = 1, token = "RAGE", current = 20, max = 100 }
+        local row = ns.Row.Create("player", env.UIParent)
+
+        ns.Row.Refresh(row)
+        assertEqual("300 / 500", row.power.text:GetText())
+    end)
+
+    it("draws no unit frame on a row beside Blizzard's own", function()
+        local ns, env = loggedIn()
+        ns.db.bar.attached = true
+        local row = ns.Row.Create("party2", env.UIParent)
+        ns.Row.ApplySpells(row)
+
+        ns.Row.Refresh(row)
+        assertFalse(row.unitFrame:IsShown())
+    end)
+
+    it("survives a client that will not say how much mana there is", function()
+        local ns, env = loggedIn()
+        function env.UnitPowerMax() return env.__secret() end
+        local mage = ns.Row.Create("party2", env.UIParent)
+        local warrior = ns.Row.Create("party1", env.UIParent)
+
+        ns.Row.Refresh(mage)
+        ns.Row.Refresh(warrior)
+        assertEqual("MANA", mage.power.shows.art:upper())
+        assertEqual("RAGE", warrior.power.shows.art:upper())
+        assertEqual("", mage.power.text:GetText())
+    end)
+
+    it("uses Blizzard's art, with a green health bar and a class-coloured name", function()
+        local ns, env = loggedIn()
+        env.C_Texture = { GetAtlasInfo = function() return {} end }
+        local row = ns.Row.Create("party2", env.UIParent)
+
+        ns.Row.Refresh(row)
+        assertEqual("UI-HUD-UnitFrame-Party-PortraitOn-Bar-Health", row.health:GetStatusBarTexture())
+        assertTrue(row.name.textColor ~= nil)
     end)
 
     it("leaves a full-strength row alone", function()
@@ -763,8 +836,8 @@ describe("a resurrection on a dead unit's row", function()
 
         ns.Row.Refresh(row)
 
-        assertTrue(row:GetAlpha() * row.name:GetAlpha() < 1, "name")
-        assertTrue(row:GetAlpha() * row.health:GetAlpha() < 1, "health")
+        assertTrue(row:GetAlpha() * row.unitFrame:GetAlpha() < 1, "name")
+        assertTrue(row.health:GetParent() == row.unitFrame, "health")
     end)
 
     it("is judged by its own reach, not by the row's", function()
@@ -813,7 +886,7 @@ describe("a resurrection on a dead unit's row", function()
 
         assertEqual(1, shown(row, 1), "Rejuvenation")
         assertEqual(1, shown(row, 2), "Revive")
-        assertEqual(1, row.name:GetAlpha())
+        assertEqual(1, row.unitFrame:GetAlpha())
         assertEqual(1, row.health:GetAlpha())
     end)
 
@@ -1795,16 +1868,16 @@ describe("hanging a row off Blizzard's unit frame", function()
         local ns, env = loggedIn()
         local row = applied(ns, env, true, { "Rejuvenation" })
 
-        assertFalse(row.name:IsShown())
-        assertFalse(row.health:IsShown())
+        assertFalse(row.name:IsVisible())
+        assertFalse(row.health:IsVisible())
     end)
 
     it("shows them again on the standalone bar, which has neither", function()
         local ns, env = loggedIn()
         local row = applied(ns, env, false, { "Rejuvenation" })
 
-        assertTrue(row.name:IsShown())
-        assertTrue(row.health:IsShown())
+        assertTrue(row.name:IsVisible())
+        assertTrue(row.health:IsVisible())
     end)
 
     it("starts the buttons at the row's own left edge", function()

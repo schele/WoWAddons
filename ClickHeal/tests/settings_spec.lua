@@ -206,8 +206,8 @@ describe("the two columns", function()
             "where your row sits moved right")
         assertTrue(xOf(controlFor(ns, "bar", "locked")) > left,
             "the lock moved right")
-        assertTrue(xOf(controlFor(ns, "bar", "hideInRaid")) > left,
-            "hiding in a raid sits with the other raid settings")
+        assertTrue(xOf(controlFor(ns, "bar", "showInRaid")) > left,
+            "showing the party in a raid sits with the other raid settings")
     end)
 
     it("leaves everything else in the left column, in one line", function()

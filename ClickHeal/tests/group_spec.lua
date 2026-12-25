@@ -126,13 +126,13 @@ describe("layout", function()
     it("sizes the anchor to the rows it actually stacked", function()
         -- The stub's default party has player, party1 and party2 "in the
         -- world" (UnitExists true); party3 and party4 are not, so only 3
-        -- rows are placed. 2 is Group.lua's own ROW_GAP, not exported.
+        -- rows are placed.
         local ns = loggedIn()
         ns.Group.Layout()
 
         local anchor = ns.Group.Anchor()
         local placedRows = 3
-        local expectedHeight = placedRows * ns.Row.HEIGHT + (placedRows - 1) * 2
+        local expectedHeight = placedRows * ns.Row.HEIGHT + (placedRows - 1) * ns.Group.RowGap()
 
         assertEqual(
             helpers.rowFor(ns, "player"):GetWidth(),
@@ -181,7 +181,7 @@ describe("layout", function()
         local _, _, _, _, party1Y = party1:GetPoint(1)
         local _, _, _, _, playerY = player:GetPoint(1)
 
-        assertEqual(party1Y - (ns.Row.HEIGHT + 2), playerY, "no hole where party2-4 would have gone")
+        assertEqual(party1Y - (ns.Row.HEIGHT + ns.Group.RowGap()), playerY, "no hole where party2-4 would have gone")
     end)
 
     it("still lays out a unit whose UnitExists raises", function()
@@ -198,7 +198,7 @@ describe("layout", function()
         assertTrue(ok, "Layout must not propagate the raise")
 
         local placedRows = 5
-        assertEqual(placedRows * ns.Row.HEIGHT + (placedRows - 1) * 2,
+        assertEqual(placedRows * ns.Row.HEIGHT + (placedRows - 1) * ns.Group.RowGap(),
             ns.Group.Anchor():GetHeight(),
             "a unit we cannot check must still get a row")
     end)
@@ -741,7 +741,7 @@ describe("hiding in a raid", function()
     -- beside whatever frames the game gives those units -- among the raid
     -- frames, on top of the other groups' names.
     local function hidingInRaid(ns)
-        ns.db.bar.hideInRaid = true
+        ns.db.bar.showInRaid = false
         ns.Group.ApplyAll()
     end
 
@@ -753,14 +753,32 @@ describe("hiding in a raid", function()
         return helpers.rowFor(ns, "player"):IsVisible()
     end
 
-    it("is off by default, so a healer looking after their own group keeps it", function()
+    it("shows them by default, for a healer looking after their own group", function()
         local ns, env = helpers.loadAddon(FILES)
         helpers.login(ns, env)
 
-        assertFalse(ns.db.bar.hideInRaid)
+        assertTrue(ns.db.bar.showInRaid)
     end)
 
-    it("leaves the rows on screen in a raid while it is off", function()
+    it("follows the old switch, which was the other way round", function()
+        local ns = loggedIn(function(_, env)
+            env.ClickHealDB = { bar = { hideInRaid = true } }
+        end)
+        assertFalse(ns.db.bar.showInRaid)
+        assertNil(ns.db.bar.hideInRaid)
+
+        ns = loggedIn(function(_, env)
+            env.ClickHealDB = { bar = { hideInRaid = false, showInRaid = false } }
+        end)
+        assertFalse(ns.db.bar.showInRaid, "a choice already made is kept")
+
+        ns = loggedIn(function(_, env)
+            env.ClickHealDB = { bar = { hideInRaid = false } }
+        end)
+        assertTrue(ns.db.bar.showInRaid)
+    end)
+
+    it("leaves the rows on screen in a raid while it is on", function()
         local ns, env = loggedIn()
         env.__setRaid(true)
 
@@ -768,7 +786,7 @@ describe("hiding in a raid", function()
         assertTrue(ownVisible(ns))
     end)
 
-    it("takes the party's rows away in a raid when it is on, and keeps your own", function()
+    it("takes the party's rows away in a raid when it is off, and keeps your own", function()
         local ns, env = loggedIn()
         hidingInRaid(ns)
         env.__setRaid(true)
@@ -823,7 +841,7 @@ describe("hiding in a raid", function()
 
     it("starts hidden after logging in inside a raid", function()
         local ns, env = loggedIn(function(_, env)
-            env.ClickHealDB = { bar = { hideInRaid = true } }
+            env.ClickHealDB = { bar = { showInRaid = false } }
             env.__inRaid = true
         end)
 
@@ -831,7 +849,7 @@ describe("hiding in a raid", function()
         assertTrue(ownVisible(ns))
     end)
 
-    it("waits for the fight to end when switched on mid-fight", function()
+    it("waits for the fight to end when switched off mid-fight", function()
         local ns, env = loggedIn()
         env.__setRaid(true)
         env.__setCombat(true)
@@ -843,12 +861,12 @@ describe("hiding in a raid", function()
         assertFalse(partyVisible(ns))
     end)
 
-    it("puts the rows back when switched off inside a raid", function()
+    it("puts the rows back when switched on inside a raid", function()
         local ns, env = loggedIn()
         hidingInRaid(ns)
         env.__setRaid(true)
 
-        ns.db.bar.hideInRaid = false
+        ns.db.bar.showInRaid = true
         ns.Group.ApplyAll()
 
         assertTrue(partyVisible(ns))
@@ -873,6 +891,188 @@ describe("hiding in a raid", function()
     end)
 end)
 
+describe("the gap between rows", function()
+    it("keeps one row's numbers off the next row's icons", function()
+        local ns = loggedIn()
+        assertTrue(ns.Group.RowGap() >= ns.Row.TIMER_GAP + ns.Row.TIMER_HEIGHT)
+    end)
+end)
+
+describe("the unit frames on the bar", function()
+    it("clear each other, whatever the icon size", function()
+        local ns = loggedIn()
+        for _, size in ipairs({ 12, 24, 48 }) do
+            ns.db.bar.iconSize = size
+            ns.Group.ApplyAll()
+            assertTrue(ns.Row.HEIGHT + ns.Group.RowGap() >= ns.Row.FRAME_HEIGHT, tostring(size))
+        end
+    end)
+
+    it("take the mouse only while Ctrl is held, and not when locked", function()
+        local ns, env = loggedIn()
+        local anchor = ns.Group.Anchor()
+        assertFalse(anchor.mouseEnabled, "a click between two icons moves nothing")
+
+        env.__setCtrl(true)
+        assertTrue(anchor.mouseEnabled)
+        anchor:GetScript("OnEnter")(anchor)
+        assertEqual(1, anchor.background:GetAlpha())
+
+        env.__setCtrl(false)
+        assertFalse(anchor.mouseEnabled)
+        assertEqual(0, anchor.background:GetAlpha())
+
+        ns.db.bar.locked = true
+        env.__setCtrl(true)
+        assertFalse(anchor.mouseEnabled)
+    end)
+
+    it("stay in hand when Ctrl is let go halfway through a drag", function()
+        local ns, env = loggedIn()
+        local anchor = ns.Group.Anchor()
+        env.__setCtrl(true)
+        anchor:GetScript("OnDragStart")(anchor)
+        env.__setCtrl(false)
+        assertTrue(anchor.mouseEnabled, "it still has to hear the button let go")
+
+        anchor:GetScript("OnDragStop")(anchor)
+        assertFalse(anchor.mouseEnabled)
+    end)
+
+    it("cannot be picked up in combat", function()
+        local ns, env = loggedIn()
+        local anchor = ns.Group.Anchor()
+        env.__setCombat(true)
+        env.__setCtrl(true)
+        assertFalse(anchor.mouseEnabled)
+    end)
+
+    it("draw the new face when somebody else takes the place", function()
+        local ns, env = loggedIn()
+        assertEqual("Borgir", helpers.rowFor(ns, "party1").portrait.portraitOf)
+
+        env.units.party1.name = "Anna"
+        helpers.fire(env, "GROUP_ROSTER_UPDATE")
+        assertEqual("Anna", helpers.rowFor(ns, "party1").portrait.portraitOf)
+
+        env.units.party1.name = "Bertil"
+        helpers.fire(env, "UNIT_PORTRAIT_UPDATE", "party1")
+        assertEqual("Bertil", helpers.rowFor(ns, "party1").portrait.portraitOf)
+    end)
+end)
+
+describe("showing your party in a raid", function()
+    local function inRaid(attached)
+        local ns, env = loggedIn()
+        ns.db.bar.attached = attached ~= false
+        ns.db.bar.showInRaid = true
+        ns.Group.ApplyAll()
+        env.__setRaid(true)
+        helpers.fire(env, "GROUP_ROSTER_UPDATE")
+        return ns, env
+    end
+
+    local function placed(ns, unit)
+        local _, relativeTo, _, _, y = helpers.rowFor(ns, unit):GetPoint(1)
+        return relativeTo, y
+    end
+
+    it("stacks the party on the bar from the top, with names and health", function()
+        local ns = inRaid()
+
+        for index = 1, 2 do
+            local unit = "party" .. index
+            local relativeTo, y = placed(ns, unit)
+            assertEqual(ns.Group.Anchor(), relativeTo, unit)
+            assertEqual(-(index - 1) * (ns.Row.HEIGHT + ns.Group.RowGap()), y, unit)
+            assertTrue(helpers.rowFor(ns, unit).name:IsVisible(), unit)
+            assertTrue(helpers.rowFor(ns, unit).health:IsVisible(), unit)
+        end
+        assertTrue(helpers.rowFor(ns, "party1"):IsVisible())
+        assertTrue(ns.Group.Anchor().background:IsShown())
+    end)
+
+    it("starts the buttons after the health bar, on the party's rows only", function()
+        local ns = inRaid()
+
+        assertTrue(ns.Row.CurrentWidth("party1") > ns.Row.CurrentWidth("player"))
+        assertEqual(ns.Row.CurrentWidth("party1"), ns.Group.Anchor():GetWidth())
+    end)
+
+    it("leaves your own row on your frame, with no second name", function()
+        local ns, env = inRaid()
+
+        assertEqual(env.PlayerFrame.healthBar, (placed(ns, "player")))
+        assertFalse(helpers.rowFor(ns, "player").name:IsVisible())
+        assertFalse(helpers.rowFor(ns, "player").health:IsVisible())
+    end)
+
+    it("changes nothing in a party", function()
+        local ns, env = loggedIn()
+        ns.db.bar.attached = true
+        ns.db.bar.showInRaid = true
+        ns.Group.ApplyAll()
+
+        assertEqual(env.PartyFrame.MemberFrame1.healthBar, (placed(ns, "party1")))
+        assertFalse(helpers.rowFor(ns, "party1").name:IsVisible())
+    end)
+
+    it("hides rows beside the party frames when it is off, as the game puts those away", function()
+        -- They used to stay, all four in one pile with no names.
+        local ns, env = loggedIn()
+        ns.db.bar.attached = true
+        ns.db.bar.showInRaid = false
+        ns.Group.ApplyAll()
+        assertTrue(helpers.rowFor(ns, "party1"):IsVisible(), "in a party")
+
+        env.__setRaid(true)
+        helpers.fire(env, "GROUP_ROSTER_UPDATE")
+        assertFalse(helpers.rowFor(ns, "party1"):IsVisible())
+        assertTrue(helpers.rowFor(ns, "player"):IsVisible(), "your own stays")
+
+        ns.db.bar.showInRaid = true
+        ns.Group.ApplyAll()
+        assertTrue(helpers.rowFor(ns, "party1"):IsVisible(), "switched on inside the raid")
+
+        env.__setRaid(false)
+        helpers.fire(env, "GROUP_ROSTER_UPDATE")
+        assertTrue(helpers.rowFor(ns, "party1"):IsVisible(), "and in a party again")
+    end)
+
+    it("goes back to the party frames when the raid ends", function()
+        local ns, env = inRaid()
+        env.__setRaid(false)
+        helpers.fire(env, "GROUP_ROSTER_UPDATE")
+
+        assertEqual(env.PartyFrame.MemberFrame1.healthBar, (placed(ns, "party1")))
+        assertFalse(helpers.rowFor(ns, "party1").name:IsVisible())
+        assertFalse(ns.Group.Anchor().background:IsShown())
+    end)
+
+    it("waits for the fight to end when a raid forms mid-fight", function()
+        local ns, env = loggedIn()
+        ns.db.bar.attached = true
+        ns.db.bar.showInRaid = true
+        ns.Group.ApplyAll()
+        env.__setCombat(true)
+        env.__setRaid(true)
+        helpers.fire(env, "GROUP_ROSTER_UPDATE")
+        assertEqual(env.PartyFrame.MemberFrame1.healthBar, (placed(ns, "party1")))
+        assertFalse(helpers.rowFor(ns, "party1"):IsVisible(), "hidden rather than piled up")
+
+        env.__setCombat(false)
+        assertTrue(helpers.rowFor(ns, "party1"):IsVisible())
+        assertEqual(ns.Group.Anchor(), (placed(ns, "party1")))
+        assertTrue(helpers.rowFor(ns, "party1").name:IsVisible())
+    end)
+
+    it("keeps your row on the bar when the bar is where it lives", function()
+        local ns = inRaid(false)
+        assertEqual(ns.Group.Anchor(), (placed(ns, "player")))
+        assertEqual(ns.Group.Anchor(), (placed(ns, "party1")))
+    end)
+end)
+
 describe("the icon size reaching the layout", function()
     it("stacks the rows by the new height", function()
         -- Group reads Row.HEIGHT from half a dozen places, so the size has
@@ -884,7 +1084,7 @@ describe("the icon size reaching the layout", function()
         local _, _, _, _, firstY = helpers.rowFor(ns, "player"):GetPoint(1)
         local _, _, _, _, secondY = helpers.rowFor(ns, "party1"):GetPoint(1)
 
-        assertEqual(-(ns.Row.HEIGHT + 2), secondY - firstY,
+        assertEqual(-(ns.Row.HEIGHT + ns.Group.RowGap()), secondY - firstY,
             "the gap between rows follows the icons")
         assertEqual(42, ns.Row.HEIGHT, "40 plus the row's own 2")
     end)

@@ -275,7 +275,7 @@ ns.RegisterSetting({
     type = "checkbox",
     column = "right",
     name = "Lock the frame",
-    tooltip = "Stops the bar being dragged around by accident.",
+    tooltip = "Stops the bar being moved. Unlocked, hold Ctrl and drag it.",
 })
 
 --- Move the spell in `from` to `to`, sliding everything between along.

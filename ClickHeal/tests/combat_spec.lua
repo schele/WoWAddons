@@ -149,7 +149,7 @@ describe("a roster change while re-stacking", function()
         local _, _, _, _, playerY = player:GetPoint(1)
         local _, _, _, _, party1Y = party1:GetPoint(1)
 
-        assertEqual(playerY - (ns.Row.HEIGHT + 2), party1Y, "party1 sits directly under you, no hole left where party2 was")
+        assertEqual(playerY - (ns.Row.HEIGHT + ns.Group.RowGap()), party1Y, "party1 sits directly under you, no hole left where party2 was")
         assertFalse(ns.Group.Pending())
     end)
 end)
