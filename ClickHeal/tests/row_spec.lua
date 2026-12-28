@@ -681,6 +681,19 @@ describe("refreshing a row", function()
         assertEqual("300 / 500", row.power.text:GetText())
     end)
 
+    it("targets the person when their unit frame is clicked", function()
+        local ns, env = loggedIn()
+        local row = ns.Row.Create("party2", env.UIParent)
+        local click = row.targetButton
+
+        assertEqual("SecureUnitButtonTemplate", click.template)
+        assertEqual("party2", click:GetAttribute("unit"))
+        assertEqual("target", click:GetAttribute("*type1"))
+        assertEqual("LeftButtonUp", table.concat(click.clickRegistrations, " "))
+        assertTrue(click:GetParent() == row.unitFrame, "gone when the frame is")
+        assertTrue(click.mouseEnabled)
+    end)
+
     it("draws no unit frame on a row beside Blizzard's own", function()
         local ns, env = loggedIn()
         ns.db.bar.attached = true

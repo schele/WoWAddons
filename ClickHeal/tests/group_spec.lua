@@ -927,6 +927,34 @@ describe("the unit frames on the bar", function()
         assertFalse(anchor.mouseEnabled)
     end)
 
+    it("let the bar be grabbed through them while Ctrl is held, and take clicks otherwise", function()
+        local ns, env = loggedIn()
+        local click = helpers.rowFor(ns, "party1").targetButton
+        assertTrue(click.mouseEnabled)
+
+        env.__setCtrl(true)
+        assertFalse(click.mouseEnabled, "the drag goes to the bar")
+        env.__setCtrl(false)
+        assertTrue(click.mouseEnabled)
+
+        ns.db.bar.locked = true
+        env.__setCtrl(true)
+        assertTrue(click.mouseEnabled, "nothing to drag when locked")
+    end)
+
+    it("take clicks again when a fight starts with Ctrl held", function()
+        local ns, env = loggedIn()
+        local click = helpers.rowFor(ns, "party1").targetButton
+        env.__setCtrl(true)
+        -- The event comes just before the client locks the frames.
+        for _, frame in ipairs(env.__frames) do
+            if frame.registeredEvents.PLAYER_REGEN_DISABLED then
+                frame:Fire("PLAYER_REGEN_DISABLED")
+            end
+        end
+        assertTrue(click.mouseEnabled)
+    end)
+
     it("stay in hand when Ctrl is let go halfway through a drag", function()
         local ns, env = loggedIn()
         local anchor = ns.Group.Anchor()

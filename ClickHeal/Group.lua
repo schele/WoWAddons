@@ -154,6 +154,18 @@ end
 local anchorInUse = false
 local moving = false
 
+--- Give the mouse to the anchor, for a drag, or to the unit frames lying
+-- over it, whose clicks target. Out of combat only.
+local function setGrab(grab)
+    anchor:EnableMouse(grab)
+    for _, row in pairs(rows) do
+        row.targetButton:EnableMouse(not grab)
+    end
+    if not grab then
+        anchor.background:SetAlpha(0)
+    end
+end
+
 --- Let the anchor take the mouse only while Ctrl is held. It lies under
 -- every row, in all the gaps between the icons, so a click that just missed
 -- one used to pick the whole bar up; and what it takes, the game world does
@@ -166,10 +178,7 @@ local function updateGrab()
 
     local grab = anchorInUse and not ns.db.bar.locked
         and IsControlKeyDown ~= nil and IsControlKeyDown() and true or false
-    anchor:EnableMouse(grab)
-    if not grab then
-        anchor.background:SetAlpha(0)
-    end
+    setGrab(grab)
 end
 
 local function createAnchor()
@@ -237,8 +246,7 @@ local function createAnchor()
             if moving then
                 anchor:GetScript("OnDragStop")(anchor)
             end
-            anchor:EnableMouse(false)
-            anchor.background:SetAlpha(0)
+            setGrab(false)
             return
         end
         updateGrab()

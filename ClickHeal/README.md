@@ -24,7 +24,8 @@ If your UI has no party frames to hang from — raid-style party frames replace
 them, and so do most unit-frame addons — ClickHeal falls back to a bar of its
 own, which draws the unit frames itself, in the look of the game's own party
 frames: portrait, name, health and mana with their numbers, and rage or energy
-for a warrior or rogue. Hold Ctrl and drag it anywhere; a pale backdrop shows
+for a warrior or rogue. Click a frame to target that person. Hold Ctrl and drag
+the bar anywhere; a pale backdrop shows
 where to grab it while you hold Ctrl over it:
 
 ```

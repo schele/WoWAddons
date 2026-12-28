@@ -568,6 +568,19 @@ local function createUnitFrame(row)
     row.name:SetPoint("TOPLEFT", NAME.x, NAME.y)
     row.name:SetSize(NAME.width, NAME.height)
     row.name:SetJustifyH("LEFT")
+
+    -- A click anywhere on the frame targets the person, as on the game's own.
+    -- Secure, so it works in combat, and a child of the unit frame, so it is
+    -- hidden with it beside Blizzard's frames. Group takes the mouse off it
+    -- while Ctrl is held, for the drag that moves the bar. The release only:
+    -- this template acts on every edge it is registered for.
+    local click = CreateFrame("Button", "ClickHealTarget" .. row.unit, unitFrame, "SecureUnitButtonTemplate")
+    click:SetAllPoints(unitFrame)
+    click:RegisterForClicks("LeftButtonUp")
+    click:SetAttribute("unit", row.unit)
+    click:SetAttribute("*type1", "target")
+    click:EnableMouse(true)
+    row.targetButton = click
 end
 
 --- Draw the face of whoever stands in the row now. On its own, not in
