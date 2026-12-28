@@ -97,8 +97,9 @@ as an icon you cannot pay for does: your Mark of the Wild rank 6 over a
 druid of 60's rank 7 only gets "A more powerful spell is already active".
 A row casting a lower rank, for someone too low for your top one, greys for
 every rank above that one. The group version counts as the same buff: a Gift
-of the Wild at least as strong as your Mark greys it, and its time shows under
-the icon. Prayer of Fortitude, Arcane Brilliance, the greater blessings and
+of the Wild at least as strong as your Mark greys it. The stronger buff's time
+shows on the greyed icon, in green, and never under it: a number under an icon
+is a buff you can renew. Prayer of Fortitude, Arcane Brilliance, the greater blessings and
 the rest work the same way. It goes for buffs a person carries once,
 whoever cast them -- Mark of the Wild, Thorns, Fortitude, Arcane Intellect,
 the blessings and their like -- and never for a heal over time, since
@@ -136,7 +137,8 @@ the icon, where a single one always is, and the second above it, in green so
 the two are not read as one. Yours come first, and somebody else's is dimmed
 in either place, so your Rejuvenation and another druid's read white under
 the icon and dark green above it. When the copy under the icon runs out, the
-one above moves down into its place and turns white.
+one above moves down into its place and turns white. A stronger rank than the
+one you cast is numbered on its greyed icon instead.
 
 On your own row every number is white, because this client will not say who
 cast the buffs on your own unit: asked which of them you cast, it answers

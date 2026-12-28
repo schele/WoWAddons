@@ -1015,12 +1015,83 @@ describe("ranks above the player's own", function()
         return row.auraStronger and row.auraStronger[index]
     end
 
+    --- Button `index`'s number above the icon for a stronger rank: "own"
+    -- for the player's cast, "other" for anyone else's.
+    local function raised(row, index, key)
+        local set = row.auraTimers[index].raised
+        return set and set.container.slots[key]
+    end
+
+    it("numbers a stronger rank on the greyed icon, and not under it", function()
+        local ns, env = loggedIn(withMarks)
+        local row = rowWith(ns, env, "player", { "Mark of the Wild" })
+
+        for key, own in pairs({ own = true, other = false }) do
+            local slot = raised(row, 1, key)
+            assertTrue(slot.enabled)
+            assertTrue(slot.candidateFilters.includeSpellIDs[9885])
+            assertNil(slot.candidateFilters.includeSpellIDs[9884], "the row's own rank stays under")
+            assertEqual(own, slot.candidateFilters.isFromPlayerOrPlayerPet)
+            assertFalse(slot.mouseEnabled, "a click goes through")
+
+            local point, relativeTo, relativePoint, x, y = slot:GetPoint(1)
+            assertEqual("CENTER", point)
+            assertEqual(row.buttons[1], relativeTo)
+            assertEqual("CENTER", relativePoint)
+            assertEqual(0, x)
+            assertEqual(0, y)
+            assertTrue(slot:GetFrameLevel() > stronger(row, 1).texture.parent:GetFrameLevel(),
+                "over the greyed copy")
+            assertTrue(slot:GetFrameLevel() > row.buttons[1].cooldown:GetFrameLevel(),
+                "over the cooldown sweep")
+            local red, green, blue = ns.Row.TimerColour(true, not own)
+            assertEqual(table.concat({ red, green, blue }, " "),
+                table.concat({ table.unpack(slot.durationText.textColor, 1, 3) }, " "))
+
+            for _, side in ipairs(SIDES) do
+                local ids = group(row, 1, key, side).candidateFilters.includeSpellIDs
+                assertNil(ids[9885], "one number, not two")
+                assertTrue(ids[9884])
+            end
+        end
+    end)
+
+    it("keeps a stronger rank's number under the icon when the game refuses the one above", function()
+        local ns, env = loggedIn(function(e)
+            withMarks(e)
+            e.__auraSlotError = "refused"
+        end)
+        local row = rowWith(ns, env, "player", { "Mark of the Wild" })
+
+        assertNil(row.auraTimers[1].raised)
+        assertTrue(group(row, 1, "other").candidateFilters.includeSpellIDs[9885])
+    end)
+
+    it("switches the number above off when the button's next spell has no stronger rank", function()
+        local ns, env = loggedIn(withMarks)
+        local row = rowWith(ns, env, "player", { "Mark of the Wild" })
+        ns.AuraSlots.SetSpell(row, 1, nil, nil)
+
+        assertFalse(raised(row, 1, "own").enabled)
+        assertFalse(raised(row, 1, "other").enabled)
+    end)
+
+    it("reads the unit afresh for the number above too", function()
+        local ns, env = loggedIn(withMarks)
+        local row = rowWith(ns, env, "player", { "Mark of the Wild" })
+        local container = row.auraTimers[1].raised.container
+        local before = container.refreshes
+
+        ns.AuraSlots.Refresh(row)
+
+        assertEqual(before + 1, container.refreshes)
+    end)
+
     it("numbers a rank the player has not learned, cast by someone else", function()
         local ns, env = loggedIn(withMarks)
         local row = rowWith(ns, env, "player", { "Mark of the Wild" })
 
-        assertTrue(group(row, 1, "other").candidateFilters.includeSpellIDs[9885], "rank 7, under the icon")
-        assertTrue(group(row, 1, "other", "over").candidateFilters.includeSpellIDs[9885], "and over it")
+        assertTrue(raised(row, 1, "other").candidateFilters.includeSpellIDs[9885], "rank 7")
         assertTrue(group(row, 1, "own").candidateFilters.includeSpellIDs[9884], "rank 6 still")
     end)
 
@@ -1036,7 +1107,7 @@ describe("ranks above the player's own", function()
         local ns, env = loggedIn(withGift)
         local row = rowWith(ns, env, "player", { "Mark of the Wild" })
 
-        local timed = group(row, 1, "other").candidateFilters.includeSpellIDs
+        local timed = raised(row, 1, "other").candidateFilters.includeSpellIDs
         assertTrue(timed[21849])
         assertTrue(timed[21850])
         local grey = row.auraStronger[1].frame.candidateFilters.includeSpellIDs
@@ -1064,7 +1135,7 @@ describe("ranks above the player's own", function()
         local row = rowWith(ns, env, "player", { "Mark of the Wild" })
         ns.Row.Refresh(row)
 
-        assertTrue(group(row, 1, "other").candidateFilters.includeSpellIDs[9885])
+        assertTrue(raised(row, 1, "other").candidateFilters.includeSpellIDs[9885])
     end)
 
     it("leaves out an ID the game names as some other spell", function()
@@ -1075,6 +1146,7 @@ describe("ranks above the player's own", function()
         local row = rowWith(ns, env, "player", { "Mark of the Wild" })
 
         assertNil(group(row, 1, "other").candidateFilters.includeSpellIDs[9885])
+        assertNil(raised(row, 1, "other"), "and nothing stronger to number above")
     end)
 
     it("greys the icon while a rank above the one the row casts is on them", function()

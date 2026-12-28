@@ -38,6 +38,10 @@ local addonName, ns = ...
 -- own, holding a copy of its icon that the game shows while one of those
 -- buffs is on the row's person. Row darkens the icon; the copy, added on
 -- top, brings it back to full colour. See Row.RefreshNeeds.
+--
+-- A buff with ranks stronger than the one its button casts has a number of
+-- its own for those, on a greyed copy of the icon: see addRaised and
+-- addStronger.
 
 local AuraSlots = {}
 ns.AuraSlots = AuraSlots
@@ -124,9 +128,16 @@ end
 -- spell's IDs, or switch them off. Guarded: a refusal here costs this
 -- button its numbers, never the caller -- Row.ApplySpells, which the whole
 -- bar goes through.
+--
+-- Ranks stronger than the one the button casts are left out while `raised`
+-- numbers them on the icon: see addRaised.
 local function applyFilters(timers)
     ns.Guarded(function()
         local ids = idsFor(timers.spell)
+        local raised = timers.raised
+        for id in pairs(ids and raised and raised.ids or {}) do
+            ids[id] = nil
+        end
         for _, set in ipairs({ timers.under, timers.over }) do
             for _, group in ipairs({ set.own, set.other }) do
                 if ids then
@@ -157,6 +168,47 @@ local function applyLayout(timers)
     end)
 end
 
+-- The slots of the number for a stronger rank, and whether each is for the
+-- player's own cast.
+local RAISED_KEYS = { own = true, other = false }
+
+-- Where that number goes: in the middle of the greyed icon, or above the
+-- icon when false. Above, it stood right under the timer of the row before
+-- in the stacked bar, and read as that person's second one.
+local RAISED_ON_ICON = true
+
+--- Put `frame`, a raised number or its container, in its place on `button`.
+local function placeRaised(frame, button)
+    if RAISED_ON_ICON then
+        frame:SetPoint("CENTER", button, "CENTER", 0, 0)
+    else
+        frame:SetPoint("BOTTOM", button, "TOP", 0, ns.Row.TIMER_GAP)
+    end
+end
+
+--- Set up a frame the game writes a number in, and give it its label.
+local function addNumber(frame, over, own)
+    -- Blizzard's aura button takes the mouse, and in the stacked bar
+    -- the box under an icon sits over the top of the icon on the row
+    -- below, and the box over it over the row above: a click there
+    -- would land on the timer and cast nothing. On its own guard, so a
+    -- refusal costs the click-through and not the number.
+    pcall(frame.EnableMouse, frame, false)
+    frame:SetSize(ns.Row.TIMER_WIDTH, ns.Row.TIMER_HEIGHT)
+
+    local label = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    label:SetSize(ns.Row.TIMER_WIDTH, ns.Row.TIMER_HEIGHT)
+    label:SetPoint("CENTER", frame, "CENTER")
+    label:SetTextColor(ns.Row.TimerColour(over, not own))
+
+    -- No formatter of ours: the game's default is the one its own aura
+    -- frames use -- seconds cut, seconds up to 90, minutes rounded up --
+    -- and matches its buff icons. Ours rounded seconds up and read a
+    -- second ahead of them.
+    frame:SetDurationText(label)
+    return label
+end
+
 --- One group of numbers in a button's container: your copies of its buff
 -- or anyone else's, coloured for the place its box lets it show: white or
 -- grey under the icon, green over it (Row.TimerColour). The game makes the
@@ -171,25 +223,8 @@ local function addGroup(container, key, own, over, height)
     local group = { key = key }
 
     local function initializeFrame(frame)
-        -- Blizzard's aura button takes the mouse, and in the stacked bar
-        -- the box under an icon sits over the top of the icon on the row
-        -- below, and the box over it over the row above: a click there
-        -- would land on the timer and cast nothing. On its own guard, so a
-        -- refusal costs the click-through and not the number.
-        pcall(frame.EnableMouse, frame, false)
-        frame:SetSize(ns.Row.TIMER_WIDTH, ns.Row.TIMER_HEIGHT)
         frame:SetFrameLevel(container:GetFrameLevel() + (own and 2 or 1))
-
-        local label = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        label:SetSize(ns.Row.TIMER_WIDTH, ns.Row.TIMER_HEIGHT)
-        label:SetPoint("CENTER", frame, "CENTER")
-        label:SetTextColor(ns.Row.TimerColour(over, not own))
-
-        -- No formatter of ours: the game's default is the one its own aura
-        -- frames use -- seconds cut, seconds up to 90, minutes rounded up --
-        -- and matches its buff icons. Ours rounded seconds up and read a
-        -- second ahead of them.
-        frame:SetDurationText(label)
+        addNumber(frame, over, own)
         group.ready = true
     end
 
@@ -257,6 +292,88 @@ local function addTimers(row, button, track)
         under = addSet(row, button, false, height, track),
         over = addSet(row, button, true, height, track),
     }
+end
+
+--- The number on `button` for a stronger rank of its buff than it casts:
+-- the rank that greys the icon (addStronger). Placed by placeRaised, never
+-- under the icon, so a number under an icon is always a buff the button can renew.
+-- The groups cannot do it, since they put the first number under the icon.
+-- A person carries such a buff once, so a slot each for the player's cast
+-- and anyone else's is enough, and only one of them ever shows.
+--
+-- Nil when the game refuses any step, with the container put away; the
+-- number then stays under the icon with the rest.
+local function addRaised(row, button)
+    local raised = { labels = {} }
+    local container
+
+    local built = pcall(function()
+        container = CreateFrame("AuraContainer", nil, row, "CustomAuraContainerTemplate")
+        placeRaised(container, button)
+        container:SetSize(ns.Row.TIMER_WIDTH, ns.Row.TIMER_HEIGHT)
+        container:SetUnit(row.unit)
+
+        for key, own in pairs(RAISED_KEYS) do
+            container:AddAuraSlot(key, "HELPFUL", {
+                candidateFilters = filtersFor({}, own),
+                initializeFrame = function(frame)
+                    raised.labels[key] = addNumber(frame, true, own)
+                    placeRaised(frame, button)
+                    -- Over the greyed copy and the cooldown sweep, which
+                    -- are one and two levels above the button.
+                    frame:SetFrameLevel(button:GetFrameLevel() + 3)
+                end,
+            })
+            container:SetAuraSlotEnabled(key, false)
+            if not raised.labels[key] then
+                error("slot " .. key .. " was not set up", 0)
+            end
+        end
+        raised.container = container
+    end)
+
+    if built then
+        return raised
+    end
+
+    if container then
+        pcall(container.Hide, container)
+    end
+    return nil
+end
+
+--- Number the ranks in `list` on button `index`'s icon, or nothing when it
+-- is nil. Built the first time a button needs it; a row the game has
+-- refused one is not asked again. `raised.ids` is set only once the game has
+-- taken every filter, so a refusal leaves the number under the icon rather
+-- than nowhere. Call before applyFilters.
+local function setRaised(row, index, list)
+    local timers = row.auraTimers[index]
+    if list and not timers.raised and not row.raisedRefused then
+        timers.raised = addRaised(row, row.buttons[index])
+        row.raisedRefused = timers.raised == nil
+    end
+
+    local raised = timers.raised
+    if not raised then
+        return
+    end
+
+    raised.ids = nil
+    ns.Guarded(function()
+        local ids
+        for _, id in ipairs(list or {}) do
+            ids = ids or {}
+            ids[id] = true
+        end
+        for key, own in pairs(RAISED_KEYS) do
+            if ids then
+                raised.container:SetAuraSlotCandidateFilters(key, filtersFor(ids, own))
+            end
+            raised.container:SetAuraSlotEnabled(key, ids ~= nil)
+        end
+        raised.ids = ids
+    end)
 end
 
 -- The blink: the frame fades to BLINK_LOW and back, each way taking
@@ -715,6 +832,11 @@ function AuraSlots.Refresh(row)
                 set.container:UpdateAllAuras()
             end)
         end
+        if timers.raised then
+            ns.Guarded(function()
+                timers.raised.container:UpdateAllAuras()
+            end)
+        end
     end
 
     for _, lit in pairs(row.auraLit or {}) do
@@ -741,6 +863,7 @@ function AuraSlots.SetSpell(row, index, spell, castID)
     if timers then
         timers.spell = spell
         applyLayout(timers)
+        setRaised(row, index, ns.Spells.StrongerRanks(spell, castID))
         applyFilters(timers)
     end
 
