@@ -41,11 +41,13 @@ A slot holds any spell you can cast on a friendly unit, so a dispel is not a
 special case: Remove Curse, Cleanse and Abolish Poison go in a slot exactly
 like Regrowth does. So do buffs — Thorns, Mark of the Wild. Every row shows
 the same slots, so slot 3 is the same spell whether it is on your own row or
-party member 2's — only who it is cast on changes. There are two exceptions,
-and in both the buttons after the missing one close up:
+party member 2's — only who it is cast on changes. There are three exceptions,
+and in all of them the buttons after the missing one close up:
 
 - A resurrection (Rebirth, Revive, Resurrection, Redemption, Ancestral
   Spirit) cannot target you, so it is left off your own row.
+- Innervate only gives mana back, so it is left off the row of a warrior or a
+  rogue.
 - A spell that only ever goes on you, like a mage's Frost Armor, Ice Armor
   and Mage Armor, is on your own row only. On a party member's row it would
   still land on you. Your own row shows its timer, so you can see when to

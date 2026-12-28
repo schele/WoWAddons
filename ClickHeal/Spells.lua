@@ -173,10 +173,32 @@ function Spells.NeedsAura(spellName)
     return copy
 end
 
---- Whether a spell can be cast on `unit` at all, by its nature rather than by
--- range or state: false for a resurrection aimed at the player, and for a
--- spell only for yourself aimed at anyone else.
+-- Spells that only give mana back, worth nothing to someone with none.
+local MANA_ONLY = {
+    ["Innervate"] = true,
+}
+
+-- The classes with no mana. By class rather than by what their power bar
+-- shows, since a druid in Bear Form has rage there and mana all the same.
+local NO_MANA_CLASSES = { WARRIOR = true, ROGUE = true }
+
+--- Whether `unit` is of a class without mana. False while the client will
+-- not say, so nobody loses a button they may need.
+local function hasNoMana(unit)
+    return ns.Guarded(function()
+        local _, class = UnitClass(unit)
+        return NO_MANA_CLASSES[class] == true
+    end, false)
+end
+
+--- Whether a spell belongs on `unit`'s row at all, by its nature rather than
+-- by range or state: false for a resurrection aimed at the player, for a
+-- spell only for yourself aimed at anyone else, and for one that only gives
+-- mana back aimed at someone with none.
 function Spells.CastableOn(spellName, unit)
+    if MANA_ONLY[spellName] and hasNoMana(unit) then
+        return false
+    end
     if unit == "player" then
         return not Spells.IsResurrection(spellName)
     end

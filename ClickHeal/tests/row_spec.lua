@@ -262,6 +262,33 @@ describe("applying spells", function()
         assertEqual("Frost Armor", helpers.attrs(mine.buttons[2]).spell)
     end)
 
+    it("leaves Innervate off the row of someone without mana, with no gap", function()
+        local ns, env = loggedIn()
+        env.__spells["Innervate"] = true
+        ns.charDb.slots = 2
+        ns.Slots.Set(1, "Innervate")
+        ns.Slots.Set(2, "Rejuvenation")
+        local row = ns.Row.Create("party1", env.UIParent)
+
+        for class, shown in pairs({ WARRIOR = false, ROGUE = false, DRUID = true, PRIEST = true }) do
+            env.units.party1.class = class
+            ns.Row.ApplySpells(row)
+            assertEqual(shown, row.buttons[1]:IsShown(), class)
+            assertEqual(shown and "Innervate" or nil, row.buttons[1]:GetAttribute("spell"), class)
+            assertTrue(row.buttons[2]:IsShown(), class)
+            local _, x = row.buttons[2]:GetPoint(1)
+            local _, first = row.buttons[1]:GetPoint(1)
+            if not shown then
+                assertEqual(first, x, class .. ": the next button closes up")
+            end
+        end
+
+        -- A client that will not say the class yet costs nobody the button.
+        env.units.party1.class = nil
+        ns.Row.ApplySpells(row)
+        assertTrue(row.buttons[1]:IsShown())
+    end)
+
     it("leaves a resurrection off your own row, with no gap where it was", function()
         -- Rebirth and Revive cannot target the caster, so on your own row
         -- Remove Curse moves up next to Regrowth.
@@ -1158,6 +1185,7 @@ describe("the cooldown sweep on a button", function()
     it("draws a withheld cooldown from the game's own duration object", function()
         local ns, env = loggedIn()
         env.__spells["Innervate"] = true
+        env.units.party1.class = "DRUID"
         local row = armed(env, ns, 1, "Innervate")
         local running = {}
         env.__cooldownDurations["Innervate"] = running
@@ -1177,6 +1205,7 @@ describe("the cooldown sweep on a button", function()
     it("clears a withheld cooldown the game says is not running", function()
         local ns, env = loggedIn()
         env.__spells["Innervate"] = true
+        env.units.party1.class = "DRUID"
         local row = armed(env, ns, 1, "Innervate")
         env.__cooldownDurations["Innervate"] = {}
         env.__spellCooldowns["Innervate"] = {
