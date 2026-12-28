@@ -1034,6 +1034,20 @@ describe("the cooldown sweep on a button", function()
         assertEqual(1.5, duration)
     end)
 
+    it("counts down in numbers that fit the icon, whatever its size", function()
+        local ns, env = loggedIn()
+        local row = ns.Row.Create("party1", env.UIParent)
+
+        for _, size in ipairs({ 22, 48 }) do
+            ns.db.bar.iconSize = size
+            ns.Row.ApplySpells(row)
+            local font = env[row.buttons[1].cooldown.countdownFont]
+            -- "1:38" is about 1.8 times as wide as its font is high.
+            assertTrue(font.height * 1.8 <= size, "too wide at " .. size)
+            assertTrue(font.height >= size / 3, "too small at " .. size)
+        end
+    end)
+
     it("clears the sweep once the spell is off cooldown", function()
         local ns, env = loggedIn()
         local row = armed(env, ns, 1, "Rejuvenation")

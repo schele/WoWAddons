@@ -59,6 +59,23 @@ end
 -- secret number, and sums on that raise.
 Row.ButtonSize = buttonSize
 
+-- The numbers counting a cooldown down on an icon. The game's own are made
+-- for an action button, and on these icons ran over the ones beside them.
+-- One font for every button, as high as this share of the icon.
+local COOLDOWN_FONT = "ClickHealCooldownFont"
+local COOLDOWN_FONT_SHARE = 0.45
+local cooldownFont
+
+--- Fit the cooldown numbers to the icon size in force. Guarded: a client
+-- that refuses keeps its own numbers.
+local function sizeCooldownFont()
+    ns.Guarded(function()
+        cooldownFont = cooldownFont or CreateFont(COOLDOWN_FONT)
+        local file = GameFontHighlightSmall:GetFont()
+        cooldownFont:SetFont(file, math.floor(buttonSize() * COOLDOWN_FONT_SHARE + 0.5), "OUTLINE")
+    end)
+end
+
 local BUTTON_GAP = 4
 local PADDING = 4
 
@@ -642,6 +659,9 @@ end
 
 --- Build one unit's row. Called once per unit, at login, out of combat.
 function Row.Create(unit, parent)
+    -- Before the buttons, which take the font by name.
+    sizeCooldownFont()
+
     local row = CreateFrame("Frame", "ClickHealRow" .. unit, parent)
     row:SetSize(Row.CurrentWidth(unit), Row.HEIGHT)
     row.unit = unit
@@ -766,6 +786,9 @@ function Row.Create(unit, parent)
             -- Guarded, as the cover's level below is.
             ns.Guarded(function()
                 cooldown:SetFrameLevel(button:GetFrameLevel() + 2)
+            end)
+            ns.Guarded(function()
+                cooldown:SetCountdownFont(COOLDOWN_FONT)
             end)
             button.cooldown = cooldown
         end
@@ -931,6 +954,7 @@ function Row.ApplySpells(row, ranks)
     local count = ns.Slots.Count()
     local shown = 0
     local size = buttonSize()
+    sizeCooldownFont()
     ranks = ranks or ns.Spells.Ranks()
     local level = unitLevel(row.unit)
 

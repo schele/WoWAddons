@@ -288,6 +288,10 @@ local function makeWidget(kind, parent, template, env)
         return self.cooldownStart, self.cooldownDuration
     end
     function widget:SetHideCountdownNumbers() end
+    function widget:SetCountdownFont(name)
+        if type(env[name]) ~= "table" then error("no font object " .. tostring(name), 2) end
+        self.countdownFont = name
+    end
     -- A sweep held where it is, and let run again.
     function widget:Pause() self.paused = true end
     function widget:Resume() self.paused = false end
@@ -703,6 +707,16 @@ function stub.newEnv()
     end
 
     -- Combat ------------------------------------------------------------
+    env.GameFontHighlightSmall = { GetFont = function() return "Fonts\\FRIZQT__.TTF", 10, "" end }
+    function env.CreateFont(name)
+        local font = {}
+        function font:SetFont(file, height, flags)
+            self.file, self.height, self.flags = file, height, flags
+        end
+        env[name] = font
+        return font
+    end
+
     function env.InCombatLockdown() return env.__inCombat end
 
     --- Test helper: enter or leave combat, firing the event the client fires.
