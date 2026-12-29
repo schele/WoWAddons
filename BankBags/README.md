@@ -7,7 +7,8 @@ BankBags saves a copy each time you open your bank, and again after every
 change while it is open. Open the window with `/bb` or the minimap button to
 see it anywhere, laid out as the game's own bank window is (below). Hover
 an item for its tooltip; shift-click links it in chat. The search box dims
-everything that doesn't match. The dropdown under the title picks whose bank
+everything that doesn't match: it looks at each item's name and everything its
+tooltip says, so "leather" finds leather armour and the patterns that use it. The dropdown under the title picks whose bank
 to show, from every character whose bank is saved; the footer says when the
 copy was made.
 

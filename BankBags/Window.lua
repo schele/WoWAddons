@@ -70,14 +70,72 @@ function Window.SavedText(seconds)
     return ago(math.floor(seconds / 86400), "day")
 end
 
---- Whether the name in an item's link holds the search text, ignoring case;
--- an empty search matches everything.
+-- What each item's tooltip says, in lower case, by link. Kept only once the
+-- client has the item: until then its tooltip is not all there.
+local tooltipText = {}
+local scanner
+
+-- The lines of an item's tooltip, from the game's tooltip data, or on a
+-- client without it (Classic Era) from a tooltip nobody sees.
+local function tooltipLines(link)
+    local lines = {}
+    local function add(text)
+        if text then
+            lines[#lines + 1] = text
+        end
+    end
+    if C_TooltipInfo and C_TooltipInfo.GetHyperlink then
+        local data = C_TooltipInfo.GetHyperlink(link)
+        for _, line in ipairs(data and data.lines or {}) do
+            add(line.leftText)
+            add(line.rightText)
+        end
+        return lines
+    end
+    scanner = scanner or CreateFrame("GameTooltip", "BankBagsScanTooltip", nil, "GameTooltipTemplate")
+    scanner:SetOwner(UIParent, "ANCHOR_NONE")
+    scanner:ClearLines()
+    scanner:SetHyperlink(link)
+    for index = 1, scanner:NumLines() do
+        for _, side in ipairs({ "TextLeft", "TextRight" }) do
+            local line = _G["BankBagsScanTooltip" .. side .. index]
+            add(line and line:GetText())
+        end
+    end
+    return lines
+end
+
+local function textOf(link)
+    if tooltipText[link] then
+        return tooltipText[link]
+    end
+    local text = ns.Guarded(function()
+        return table.concat(tooltipLines(link), "\n"):lower()
+    end, "")
+    local id = tonumber(link:match("item:(%d+)"))
+    local getInfo = C_Item and C_Item.GetItemInfo or GetItemInfo
+    if id and getInfo and getInfo(id) then
+        tooltipText[link] = text
+    end
+    return text
+end
+
+--- Whether an item's name or anything its tooltip says holds the search text,
+-- ignoring case, as the game's bank search does: "leather" finds leather
+-- armour and the patterns that use it. An empty search matches everything.
 function Window.Matches(link, text)
     if not text or text == "" then
         return true
     end
-    local name = link and link:match("%[(.-)%]")
-    return name ~= nil and name:lower():find(text:lower(), 1, true) ~= nil
+    if not link then
+        return false
+    end
+    local wanted = text:lower()
+    local name = link:match("%[(.-)%]")
+    if name and name:lower():find(wanted, 1, true) then
+        return true
+    end
+    return textOf(link):find(wanted, 1, true) ~= nil
 end
 
 local function qualityColour(quality)
@@ -514,6 +572,15 @@ local function create()
     end
 
     createPicker()
+
+    -- A search made before the client had an item is made again once it has.
+    local arrivals = CreateFrame("Frame")
+    arrivals:RegisterEvent("GET_ITEM_INFO_RECEIVED")
+    arrivals:SetScript("OnEvent", function()
+        if search ~= "" and frame:IsShown() then
+            Window.Refresh()
+        end
+    end)
 
     frame.search = createSearchBox(frame)
     frame.search:SetHeight(20) -- its width is the layout's
